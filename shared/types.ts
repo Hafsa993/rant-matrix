@@ -1,0 +1,42 @@
+export type Origin = "ai" | "user";
+export type ScoreValue = 1 | 2 | 3 | 4 | 5;
+
+export interface Option {
+  id: string;
+  name: string;
+  origin: Origin;
+  /** Sentence numbers in the rant that support this item. */
+  evidence: number[];
+}
+
+export interface Factor {
+  id: string;
+  name: string;
+  /** Whole number, 0 to 10. */
+  weight: number;
+  weightOrigin: Origin;
+  reason: string;
+  /** A must-have: an option scoring 1 or 2 here is ruled out. */
+  dealbreaker: boolean;
+  origin: Origin;
+  evidence: number[];
+}
+
+export interface Score {
+  optionId: string;
+  factorId: string;
+  /** 5 always means "better for you". null means unknown. */
+  value: ScoreValue | null;
+  origin: Origin;
+  evidence: number[];
+}
+
+export interface Decision {
+  id: string;
+  title: string;
+  /** The rant split into sentences; evidence numbers are indexes into this. */
+  sentences: string[];
+  options: Option[];
+  factors: Factor[];
+  scores: Score[];
+}

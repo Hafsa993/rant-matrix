@@ -1,0 +1,46 @@
+import type { Decision } from "./types.ts";
+
+export const sampleDecision: Decision = {
+  id: "sample",
+  title: "Should I take the new job?",
+  sentences: [
+    "Ok so I got the offer from Northwind and I can't stop going back and forth.",
+    "The money is way better, like honestly it would change things for us.",
+    "But the commute is over an hour each way and I hate that.",
+    "My current team is great and I'd miss them so much.",
+    "I'm not learning anything new where I am, it's been two years of the same stuff.",
+    "I could also go freelance, which I keep daydreaming about.",
+    "Freelancing would mean no commute at all but the income would be all over the place.",
+    "I absolutely need health insurance, that's not optional.",
+    "Both jobs cover it.",
+  ],
+  options: [
+    { id: "o1", name: "Northwind offer", origin: "ai", evidence: [0] },
+    { id: "o2", name: "Stay put", origin: "ai", evidence: [3, 4] },
+    { id: "o3", name: "Go freelance", origin: "ai", evidence: [5] },
+  ],
+  factors: [
+    { id: "f1", name: "Pay", weight: 8, weightOrigin: "ai", reason: "You said it would change things.", dealbreaker: false, origin: "ai", evidence: [1] },
+    { id: "f2", name: "Commute", weight: 7, weightOrigin: "ai", reason: "You said you hate it.", dealbreaker: false, origin: "ai", evidence: [2] },
+    { id: "f3", name: "Team", weight: 6, weightOrigin: "ai", reason: "You’d miss them.", dealbreaker: false, origin: "ai", evidence: [3] },
+    { id: "f4", name: "Learning", weight: 6, weightOrigin: "ai", reason: "Two years of the same.", dealbreaker: false, origin: "ai", evidence: [4] },
+    { id: "f5", name: "Health insurance", weight: 10, weightOrigin: "ai", reason: "“Not optional.”", dealbreaker: true, origin: "ai", evidence: [7] },
+  ],
+  scores: [
+    { optionId: "o1", factorId: "f1", value: 5, origin: "ai", evidence: [1] },
+    { optionId: "o1", factorId: "f2", value: 1, origin: "ai", evidence: [2] },
+    { optionId: "o1", factorId: "f3", value: null, origin: "ai", evidence: [] },
+    { optionId: "o1", factorId: "f4", value: 4, origin: "ai", evidence: [] },
+    { optionId: "o1", factorId: "f5", value: 5, origin: "ai", evidence: [8] },
+    { optionId: "o2", factorId: "f1", value: 2, origin: "ai", evidence: [1] },
+    { optionId: "o2", factorId: "f2", value: 4, origin: "ai", evidence: [] },
+    { optionId: "o2", factorId: "f3", value: 5, origin: "ai", evidence: [3] },
+    { optionId: "o2", factorId: "f4", value: 1, origin: "ai", evidence: [4] },
+    { optionId: "o2", factorId: "f5", value: 5, origin: "ai", evidence: [8] },
+    { optionId: "o3", factorId: "f1", value: 2, origin: "ai", evidence: [6] },
+    { optionId: "o3", factorId: "f2", value: 5, origin: "ai", evidence: [6] },
+    { optionId: "o3", factorId: "f3", value: null, origin: "ai", evidence: [] },
+    { optionId: "o3", factorId: "f4", value: 4, origin: "ai", evidence: [] },
+    { optionId: "o3", factorId: "f5", value: null, origin: "ai", evidence: [] },
+  ],
+};

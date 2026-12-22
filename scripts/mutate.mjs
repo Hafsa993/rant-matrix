@@ -1,0 +1,26 @@
+// Plants one bug at a time in a throwaway copy and checks that the tests notice.
+// Usage: node scripts/mutate.mjs <set>
+import { spawn } from "node:child_process";
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { sets } from "./mutations.mjs";
+const set = sets[process.argv[2]];
+const root = ".mutants";
+rmSync(root, { recursive: true, force: true });
+const run = async (m, i) => {
+  const dir = `${root}/${i}`;
+  mkdirSync(dir, { recursive: true });
+  for (const d of ["shared", "server", "web", "tests"]) cpSync(d, `${dir}/${d}`, { recursive: true });
+  cpSync("vitest.config.ts", `${dir}/vitest.config.ts`);
+  const src = readFileSync(`${dir}/${m[0]}`, "utf8");
+  if (src.split(m[1]).length !== 2) return { m, result: "BAD PATTERN" };
+  writeFileSync(`${dir}/${m[0]}`, src.replace(m[1], () => m[2]));
+  const code = await new Promise((done) => spawn(`npx vitest run --root ${dir} --bail 1 ${set.tests[m[0]]}`, { shell: true, stdio: "ignore" }).on("close", done));
+  return { m, result: code ? "caught" : "SURVIVED" };
+};
+const queue = set.mutations.map((m, i) => [m, i]);
+const out = [];
+await Promise.all(Array.from({ length: 4 }, async () => { while (queue.length) out.push(await run(...queue.shift())); }));
+rmSync(root, { recursive: true, force: true });
+for (const { m, result } of out) if (result !== "caught") console.log(`${result}: ${m[0]}: ${m[1]} -> ${m[2]}`);
+console.log(`${out.filter((o) => o.result === "caught").length}/${out.length} planted bugs caught`);
+process.exit(out.every((o) => o.result === "caught") ? 0 : 1);

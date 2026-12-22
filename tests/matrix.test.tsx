@@ -1,0 +1,86 @@
+// @vitest-environment jsdom
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+import { useReducer } from "react";
+import { applyEdit } from "../shared/edits.ts";
+import { sampleDecision } from "../shared/sample.ts";
+import type { Decision } from "../shared/types.ts";
+import { Matrix } from "../web/src/Matrix.tsx";
+import { make } from "./helpers.ts";
+
+function Live({ start }: { start: Decision }) {
+  const [d, edit] = useReducer(applyEdit, start);
+  return <Matrix decision={d} onEdit={edit} />;
+}
+const order = () => within(screen.getByRole("list", { name: "Ranking" })).getAllByRole("listitem").map((x) => x.textContent!.slice(0, 2));
+const slide = (name: string, value: number) => fireEvent.change(screen.getByLabelText(`Weight of ${name}`), { target: { value } });
+
+describe("matrix screen", () => {
+  it("updates ranking, headline and tipping points as a slider moves", () => {
+    render(<Live start={make([8, 5], [[4, 2], [2, 4]])} />);
+    expect(order()).toEqual(["O0", "O1"]);
+    expect(screen.getByText(/O1 wins if F0 drops to 4/)).toBeVisible();
+    slide("F0", 5);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("tie");
+    slide("F0", 4);
+    expect(order()).toEqual(["O1", "O0"]);
+  });
+  it("changes a score, including back to unknown", async () => {
+    render(<Live start={make([5], [[5], [1]])} />);
+    const cell = screen.getByLabelText("O0: F0");
+    await userEvent.selectOptions(cell, "1");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("tie");
+    await userEvent.selectOptions(cell, "Unknown");
+    expect(cell).toHaveAttribute("data-v", "?");
+    expect(screen.getByText(/Could be 1.0 to 5.0/)).toBeVisible();
+  });
+  it("rules an option out when a factor becomes a must-have", async () => {
+    render(<Live start={make([9, 1], [[5, 1], [3, 3]])} />);
+    expect(order()[0]).toBe("O0");
+    await userEvent.click(screen.getByLabelText("F1 is a must-have"));
+    expect(order()[0]).toBe("O1");
+    expect(screen.getByText("Ruled out: F1")).toBeVisible();
+  });
+  it("highlights the words behind an item and labels guesses", async () => {
+    render(<Live start={sampleDecision} />);
+    await userEvent.click(screen.getByLabelText("Why: Commute"));
+    const words = screen.getByLabelText("Your words");
+    expect(words.querySelectorAll("mark")).toHaveLength(1);
+    expect(words.querySelector("mark")).toHaveTextContent("commute is over an hour");
+    await userEvent.click(screen.getByLabelText("Why: Stay put, Commute"));
+    expect(words.querySelectorAll("mark")).toHaveLength(0);
+    expect(words).toHaveTextContent("is a guess");
+  });
+  it("adds, renames and removes", async () => {
+    render(<Live start={make([5], [[5], [1]])} />);
+    await userEvent.type(screen.getByLabelText("Add an option"), "Third{Enter}");
+    expect(screen.getByLabelText("Third: F0")).toHaveValue("");
+    await userEvent.type(screen.getByLabelText("Add a factor"), "Fun{Enter}");
+    expect(screen.getByLabelText("Weight of Fun")).toHaveValue("5");
+    const name = screen.getByLabelText("Option name: O0");
+    await userEvent.clear(name);
+    await userEvent.type(name, "Renamed{Enter}");
+    expect(screen.getByLabelText("Renamed: F0")).toBeVisible();
+    await userEvent.click(screen.getByLabelText("Remove option Renamed"));
+    expect(screen.queryByLabelText("Renamed: F0")).toBeNull();
+  });
+  it("restores a name when it is cleared or Escape is pressed", async () => {
+    render(<Live start={make([5], [[5], [1]])} />);
+    const name = screen.getByLabelText("Option name: O0");
+    await userEvent.clear(name);
+    await userEvent.tab();
+    expect(name).toHaveValue("O0");
+    await userEvent.type(name, "zzz{Escape}");
+    await userEvent.tab();
+    expect(name).toHaveValue("O0");
+  });
+  it("survives removing everything", async () => {
+    render(<Live start={make([5], [[5], [1]])} />);
+    await userEvent.click(screen.getByLabelText("Remove factor F0"));
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Add something that matters");
+    await userEvent.click(screen.getByLabelText("Remove option O0"));
+    await userEvent.click(screen.getByLabelText("Remove option O1"));
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Add another option");
+  });
+});

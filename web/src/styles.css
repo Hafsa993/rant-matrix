@@ -1,0 +1,37 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #edf1ef; --panel: #ffffff; --ink: #14211c; --soft: #52625b; --line: #cbd6d0;
+  --accent: #0a6a57; --on-accent: #ffffff; --mark: #ffe08a; --on-mark: #14211c; --bad: #a43a22;
+  --s1: #f3c1b3; --s2: #f8dfd3; --s3: #e6ebe8; --s4: #c9e7dc; --s5: #94d3bf; --on-score: #14211c;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111916; --panel: #19231f; --ink: #e6eeea; --soft: #9fb0a8; --line: #33423b;
+    --accent: #5cc7ab; --on-accent: #0c1512; --mark: #6b5713; --on-mark: #fff6d6; --bad: #f0957e;
+    --s1: #7a3323; --s2: #54342b; --s3: #2c3833; --s4: #1f4b3f; --s5: #17685a; --on-score: #f2f7f5;
+  }
+}
+@theme inline {
+  --color-bg: var(--bg); --color-panel: var(--panel); --color-ink: var(--ink); --color-soft: var(--soft);
+  --color-line: var(--line); --color-accent: var(--accent); --color-on-accent: var(--on-accent);
+  --color-bad: var(--bad); --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+body { background: var(--bg); color: var(--ink); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input[type="range"], input[type="checkbox"] { accent-color: var(--accent); }
+mark { background: var(--mark); color: var(--on-mark); border-radius: 3px; padding: 0 2px; }
+
+@layer components {
+  .panel { @apply rounded-lg border border-line bg-panel p-5; }
+  .btn { @apply cursor-pointer rounded-md border border-line bg-panel px-3 py-1.5 text-sm font-medium hover:border-accent disabled:cursor-default disabled:opacity-50; }
+  .btn-main { @apply cursor-pointer rounded-md bg-accent px-4 py-2 font-semibold text-on-accent hover:opacity-90 disabled:cursor-default disabled:opacity-50; }
+  .field { @apply w-full rounded-md border border-line bg-panel px-2 py-1; }
+  .bare { @apply w-full rounded border border-transparent bg-transparent px-1 hover:border-line focus:border-line; }
+  .link { @apply cursor-pointer text-sm text-soft underline decoration-dotted underline-offset-4 hover:text-ink; }
+}
+.score { color: var(--on-score); background: var(--s3); }
+.score[data-v="1"] { background: var(--s1); } .score[data-v="2"] { background: var(--s2); }
+.score[data-v="4"] { background: var(--s4); } .score[data-v="5"] { background: var(--s5); }
+.score[data-v="?"] { background: transparent; color: var(--soft); border: 1px dashed var(--soft); }
+.score option { background: var(--panel); color: var(--ink); }
