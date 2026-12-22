@@ -9,6 +9,7 @@ export async function fakeOllama(replies: Reply[] | ((call: Call, n: number) => 
   const calls: Call[] = [];
   const server = createServer((req, res) => {
     if (req.url === "/api/tags") return void res.end(JSON.stringify({ models: [{ name: "gpt-oss:20b" }] }));
+    if (req.url === "/api/version") return void res.end("{}");
     let body = "";
     req.on("data", (b) => (body += b));
     req.on("end", () => {

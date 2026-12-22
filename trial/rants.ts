@@ -26,7 +26,7 @@ export const rants: Gold[] = [
     id: "spoken-flat",
     rant: "ok so um I need to figure out this flat thing right so there's the one on Mill Road and it's cheap like really cheap but it's tiny and dark I felt sad just standing in it and then there's the one by the river which is gorgeous so much light and it's big enough for the desk but it's like four hundred more a month and I don't know if I can do that every month and um the river one is also further from the station",
     options: [/mill/i, /river/i],
-    factors: [/rent|cost|price|afford/i, /size|space/i, /light|bright/i, /station|location|distance|transport/i],
+    factors: [/rent|cost|price|afford/i, /size|space/i, /light|bright/i, /station|location|distance|transport|commute/i],
     scores: [[/mill/i, /rent|cost|price|afford/i, "good"], [/mill/i, /light|bright/i, "bad"], [/river/i, /rent|cost|price|afford/i, "bad"], [/river/i, /light|bright/i, "good"]],
   },
   {

@@ -1,4 +1,4 @@
-import type { RantView, Source } from "../../shared/api.ts";
+import type { RantView, Source, Status } from "../../shared/api.ts";
 import { applyEdit, type Edit } from "../../shared/edits.ts";
 import type { Decision } from "../../shared/types.ts";
 
@@ -7,7 +7,7 @@ export async function call<T>(method: string, path: string, body?: unknown, keep
   try {
     res = await fetch(`/api${path}`, {
       method, keepalive,
-      ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+      ...(body === undefined ? {} : body instanceof Blob ? { headers: { "content-type": "application/octet-stream" }, body } : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
     });
   } catch {
     throw new Error("Can’t reach the app. Is it still running?");
@@ -20,11 +20,14 @@ export async function call<T>(method: string, path: string, body?: unknown, keep
 export const api = {
   rants: () => call<RantView[]>("GET", "/rants"),
   rant: (id: string) => call<RantView>("GET", `/rants/${id}`),
-  status: () => call<{ model: "ready" | "offline" | "missing-model" }>("GET", "/status"),
+  status: () => call<Status>("GET", "/status"),
   addRant: (text: string, source: Source) => call<RantView>("POST", "/rants", { text, source }),
   setText: (id: string, text: string) => call<RantView>("PUT", `/rants/${id}`, { text }),
   deleteRant: (id: string) => call("DELETE", `/rants/${id}`),
   analyze: (id: string) => call<RantView>("POST", `/rants/${id}/analyze`),
+  transcribe: (id: string) => call<RantView>("POST", `/rants/${id}/transcribe`),
+  addAudio: (audio: Blob, name: string, spoken: boolean, rant?: string) =>
+    call<RantView>("POST", `/audio?${new URLSearchParams({ name, ...(spoken ? { spoken: "1" } : {}), ...(rant ? { rant } : {}) })}`, audio),
   blank: (id: string) => call<RantView>("POST", `/rants/${id}/blank`),
   example: () => call<RantView>("POST", "/example"),
   cancel: (jobId: string) => call("POST", `/jobs/${jobId}/cancel`),

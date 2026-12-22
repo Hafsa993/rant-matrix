@@ -18,6 +18,7 @@ export class Store {
     this.db.exec(`
       PRAGMA journal_mode = WAL;
       PRAGMA foreign_keys = ON;
+      PRAGMA secure_delete = ON;
       CREATE TABLE IF NOT EXISTS rants (
         id TEXT PRIMARY KEY, text TEXT NOT NULL, source TEXT NOT NULL, created_at INTEGER NOT NULL, outcome TEXT
       ) STRICT;
@@ -32,9 +33,19 @@ export class Store {
         label TEXT NOT NULL DEFAULT '', error TEXT
       ) STRICT;
     `);
+    const { user_version: version } = this.get("PRAGMA user_version") as { user_version: number };
+    if (version < 1) this.db.exec(`
+      ALTER TABLE rants ADD COLUMN audio TEXT;
+      ALTER TABLE rants ADD COLUMN audio_hash TEXT;
+      CREATE TABLE seen_audio (hash TEXT PRIMARY KEY) STRICT;
+      PRAGMA user_version = 1;
+    `);
     // Work that was interrupted by closing the app starts again.
     this.db.exec("UPDATE jobs SET state = 'queued', done = 0 WHERE state = 'running'");
   }
+
+  /** Writes a complete, consistent copy of the database. */
+  backup(file: string) { this.db.prepare("VACUUM INTO ?").run(file); }
 
   close() { this.db.close(); }
 
@@ -60,7 +71,12 @@ export class Store {
   }
   setText(id: string, text: string) { return this.run("UPDATE rants SET text = ? WHERE id = ?", text, id) > 0; }
   setOutcome(id: string, outcome: RantView["outcome"]) { this.run("UPDATE rants SET outcome = ? WHERE id = ?", outcome, id); }
-  deleteRant(id: string) { return this.run("DELETE FROM rants WHERE id = ?", id) > 0; }
+  /** Overwrites the deleted text on disk, including the recent-changes log. */
+  deleteRant(id: string) {
+    const ok = this.run("DELETE FROM rants WHERE id = ?", id) > 0;
+    if (ok) this.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    return ok;
+  }
 
   private view = (r: Row): RantView => ({
     id: r.id as string,
@@ -70,6 +86,7 @@ export class Store {
     outcome: r.outcome as RantView["outcome"],
     decisionId: r.decision_id as string | null,
     title: r.title as string | null,
+    hasAudio: r.audio !== null,
     job: r.job_id ? {
       id: r.job_id as string, type: r.type as JobView["type"], state: r.state as JobState,
       done: r.done as number, total: r.total as number, label: r.label as string, error: r.error as string | null,
@@ -82,6 +99,26 @@ export class Store {
     LEFT JOIN jobs j ON j.seq = (SELECT max(seq) FROM jobs WHERE rant_id = r.id)`;
   rants() { return (this.db.prepare(`${Store.VIEW} ORDER BY r.created_at DESC, r.rowid DESC`).all() as Row[]).map(this.view); }
   rant(id: string) { const r = this.get(`${Store.VIEW} WHERE r.id = ?`, id); return r ? this.view(r) : null; }
+
+  // --- recordings ---
+  /** Attaches a recording to a rant (a new one unless given) and queues it for transcription. */
+  addAudio(file: string, hash: string, source: Source, rantId?: string): string {
+    const id = rantId ?? this.addRant("", source);
+    this.tx(() => {
+      if (!this.run("UPDATE rants SET audio = ?, audio_hash = ? WHERE id = ? AND audio IS NULL", file, hash, id)) throw new Error("This rant already has a recording waiting.");
+      this.run("INSERT OR IGNORE INTO seen_audio (hash) VALUES (?)", hash);
+    });
+    this.queue(id, "transcribe");
+    return id;
+  }
+  audioOf(rantId: string) { return (this.get("SELECT audio FROM rants WHERE id = ?", rantId)?.audio ?? null) as string | null; }
+  audioFiles() { return (this.db.prepare("SELECT audio FROM rants WHERE audio IS NOT NULL").all() as Row[]).map((r) => r.audio as string); }
+  audioSeen(hash: string) { return this.get("SELECT 1 FROM seen_audio WHERE hash = ?", hash) !== undefined; }
+  rantByAudio(hash: string) { return (this.get("SELECT id FROM rants WHERE audio_hash = ?", hash)?.id ?? null) as string | null; }
+  /** Adds the words after any existing text and lets go of the recording, in one step. */
+  addTranscript(rantId: string, words: string) {
+    this.run("UPDATE rants SET text = CASE WHEN trim(text) = '' THEN ? ELSE text || char(10) || ? END, audio = NULL WHERE id = ? AND audio IS NOT NULL", words, words, rantId);
+  }
 
   // --- decisions ---
   decision(id: string): { decision: Decision; rantId: string } | null {

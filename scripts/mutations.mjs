@@ -1,7 +1,47 @@
 const S = "shared/scoring.ts", D = "shared/edits.ts";
 const N = "shared/sentences.ts", O = "server/ollama.ts", X = "server/extract.ts";
 const M = "shared/merge.ts", T = "server/store.ts", W = "server/worker.ts", A = "server/app.ts", C = "web/src/api.ts";
+const V = "server/transcribe.ts", U = "server/audio.ts", L = "server/localAi.ts";
 export const sets = {
+  step4: {
+    tests: { [V]: "tests/voice.test.ts", [U]: "tests/voice.test.ts", [T]: "tests/voice.test.ts", [A]: "tests/voice.test.ts" },
+    mutations: [
+      [V, "Number(peak) < -50", "false"],
+      [V, 'peak === "-inf"', "false"],
+      [V, "s === all[i - 1] && s === all[i - 2]", "s === all[i - 1]"],
+      [V, "if (converted.code !== 0 || !existsSync(wav))", "if (false)"],
+      [V, "heard.code !== 0 ||", "false && heard.code !== 0 ||"],
+      [V, "if (!text) throw", "if (false) throw"],
+      [V, "rmSync(dir, { recursive: true, force: true, maxRetries: 5 });", ""],
+      [V, "if (!voiceReady(c))", "if (false)"],
+      [U, "if (!isAudio(name))", "if (false)"],
+      [U, "if (!size) throw", "if (false) throw"],
+      [U, 'source === "inbox" && this.store.audioSeen(digest)', "false"],
+      [U, "if (existing)", "if (false)"],
+      [U, "if (!wanted.has(f)) rmSync", "if (false) rmSync"],
+      [U, "awaitWriteFinish: {", "xx: {"],
+      [U, 'on("unlink", (p) => this.problems.delete(p))', 'on("unlink", () => {})'],
+      [U, "      rmSync(path, { force: true });\n      throw e;", "      throw e;"],
+      [T, "audio = NULL WHERE id = ? AND audio IS NOT NULL", "audio = audio WHERE id = ? AND audio IS NOT NULL"],
+      [T, "CASE WHEN trim(text) = '' THEN ? ELSE text || char(10) || ? END", "coalesce(?, ?)"],
+      [A, "      shelf.remove(file);\n    },", "    },"],
+      [A, "if (file) shelf.remove(file);", ""],
+      [A, "if (rant && store.audioOf(rant)) return", "if (false) return"],
+    ],
+  },
+  step5: {
+    tests: { [L]: "tests/localAi.test.ts", [T]: "tests/store.test.ts", [A]: "tests/app.test.ts" },
+    mutations: [
+      [L, "if (await this.up()) return true;\n    if (!exists", "if (!exists"],
+      [L, 'OLLAMA_HOST: new URL(this.url).host, ', ""],
+      [L, 'OLLAMA_IGPU_ENABLE: "1", ', ""],
+      [L, '"/T", "/F"', '"/F"'],
+      [L, "&& !ended;", ";"],
+      [T, "      PRAGMA secure_delete = ON;\n", ""],
+      [T, 'if (ok) this.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");', ""],
+      [A, "      rmSync(file, { force: true });\n    }\n  });\n  app.post(\"/api/example\"", "    }\n  });\n  app.post(\"/api/example\""],
+    ],
+  },
   step3: {
     tests: { [M]: "tests/merge.test.ts", [T]: "tests/store.test.ts tests/app.test.ts", [W]: "tests/store.test.ts tests/app.test.ts", [A]: "tests/app.test.ts", [C]: "tests/editor.test.ts" },
     mutations: [

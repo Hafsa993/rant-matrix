@@ -1,5 +1,43 @@
 # Rant Matrix
 
-Turn a rant into a weighted decision you can adjust. Private: everything runs on this computer.
+Rant about a decision, by voice or typing. Get back your options, what matters to you, and sliders to weigh it up.
+Everything runs on this computer: no accounts, no cloud, and it works offline.
 
-Build status: step 1 (scoring and matrix).
+## Use it
+
+Double-click **Start Rant Matrix.cmd**. Your browser opens at http://127.0.0.1:4317. Close the black window to stop.
+
+- **Type or talk** on the New rant page, or add a voice memo there.
+- **From your phone:** send voice memos to the `inbox` folder, for example with LocalSend with its save folder set to `inbox`. They appear on the home page. Originals are never changed.
+- **Check the transcript**, build the matrix, confirm what the AI heard, then move the sliders.
+
+An unknown score counts as 3. An option scoring 1 or 2 on a must-have is ruled out.
+
+## Your data
+
+- Everything is in `data/rants.db`. **Save a backup** on the home page downloads a copy. To restore, stop the app, delete `data/rants.db-wal` and `data/rants.db-shm` if they exist, and replace `data/rants.db` with the copy.
+- Working copies of recordings are deleted once transcribed. Deleting a rant erases its text from the database, but not from backups or from the `inbox` folder.
+- The database isn't encrypted. Turn on Windows device encryption if other people use this computer.
+
+## Setting up on another computer
+
+Needs Windows and Node.js 22.13 or newer. These are too large for Git:
+
+| What | Where it goes |
+|---|---|
+| [Ollama](https://github.com/ollama/ollama/releases) `ollama-windows-amd64.zip` | unpack into `tools/ollama` |
+| `tools\ollama\ollama.exe pull gpt-oss:20b` (while the app is running, with `OLLAMA_HOST=127.0.0.1:11435`) | your user folder |
+| [whisper.cpp](https://github.com/ggml-org/whisper.cpp/releases) `whisper-bin-x64.zip` | program files into `tools/whisper` |
+| [ggml-small-q5_1.bin](https://huggingface.co/ggerganov/whisper.cpp) | `models` |
+| [FFmpeg](https://github.com/GyanD/codexffmpeg/releases) `ffmpeg.exe` | `tools` |
+
+Settings, as environment variables: `RANT_MODEL`, `OLLAMA_URL`, `WHISPER_MODEL` (path to another speech model; the larger `ggml-large-v3-turbo-q5_0.bin` is slower but may suit accents better), `RANT_INBOX`, `RANT_DATA`, `PORT`.
+
+## Development
+
+| Command | Does |
+|---|---|
+| `npm run check` | types, unit tests, build and browser tests, all at once |
+| `node scripts/mutate.mjs step1` (to `step5`) | plants bugs and checks the tests catch them |
+| `npx tsx trial/run.ts gpt-oss:20b` | runs 15 answer-keyed rants through the real AI (start the app first; about half an hour) |
+| `npx tsx trial/voice.ts` | compares speech models on spoken rants |

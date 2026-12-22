@@ -1,20 +1,31 @@
+import { readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import type { Readable } from "node:stream";
 import Fastify from "fastify";
-import { EditsBody, RantBody } from "../shared/api.ts";
+import { EditsBody, RantBody, type Status } from "../shared/api.ts";
 import { sampleDecision } from "../shared/sample.ts";
 import { splitSentences } from "../shared/sentences.ts";
 import type { Decision } from "../shared/types.ts";
+import { AudioShelf, Inbox, MAX_AUDIO_BYTES } from "./audio.ts";
 import { extract } from "./extract.ts";
 import { modelStatus, type ModelConfig } from "./ollama.ts";
 import type { Store } from "./store.ts";
+import { transcribe, VoiceError, voiceReady, type VoiceConfig } from "./transcribe.ts";
 import { Worker } from "./worker.ts";
 
-export interface AppOptions { store: Store; model: ModelConfig; /** Ports the app may be opened on. */ ports: number[] }
+export interface AppOptions { store: Store; model: ModelConfig; /** Ports the app may be opened on. */ ports: number[];
+  voice: VoiceConfig;
+  audioDir: string;
+  /** Folder watched for phone recordings. */
+  inboxDir?: string;
+  inboxSettleMs?: number;
+}
 
 const blank = (title: string, sentences: string[]): Decision => ({
   id: crypto.randomUUID(), title, sentences, options: [], factors: [], scores: [], removed: [], warnings: [], reviewed: true,
 });
 
-export function buildApp({ store, model, ports }: AppOptions) {
+export function buildApp({ store, model, ports, voice, audioDir, inboxDir, inboxSettleMs }: AppOptions) {
   const app = Fastify({ bodyLimit: 1_000_000 });
   const hosts = new Set(ports.flatMap((p) => [`127.0.0.1:${p}`, `localhost:${p}`]));
   const worker = new Worker(store, {
@@ -27,8 +38,18 @@ export function buildApp({ store, model, ports }: AppOptions) {
       if (result.kind === "decision") store.saveResult(job.rantId, result.decision);
       else store.setOutcome(job.rantId, result.kind);
     },
-    transcribe: async () => { throw new Error("Voice isn’t set up yet."); },
+    transcribe: async (job, signal, onProgress) => {
+      const file = store.audioOf(job.rantId);
+      if (!file) return;
+      onProgress(0, 100, "Turning your voice into text");
+      const words = await transcribe(shelf.path(file), voice, signal, (p) => onProgress(p, 100, "Turning your voice into text"));
+      signal.throwIfAborted();
+      store.addTranscript(job.rantId, words);
+      shelf.remove(file);
+    },
   });
+  const shelf = new AudioShelf(store, audioDir, () => worker.wake());
+  const inbox = inboxDir ? new Inbox(inboxDir, shelf, inboxSettleMs) : null;
 
   // Only pages served by this app may talk to it, whatever site is open in another tab.
   app.addHook("onRequest", async (req, reply) => {
@@ -48,7 +69,11 @@ export function buildApp({ store, model, ports }: AppOptions) {
   type ById = { Params: { id: string } };
 
   app.get("/api/rants", async () => store.rants());
-  app.get("/api/status", async () => ({ model: await modelStatus(model) }));
+  app.get("/api/status", async (): Promise<Status> => ({
+    model: await modelStatus(model),
+    voice: voiceReady(voice),
+    inbox: inbox && { path: inbox.dir, problems: [...inbox.problems.values()] },
+  }));
   app.post("/api/rants", async (req, reply) => {
     const body = RantBody.safeParse(req.body);
     if (!body.success || !body.data.text.trim()) return reply.code(400).send({ error: "Write something first." });
@@ -63,11 +88,35 @@ export function buildApp({ store, model, ports }: AppOptions) {
   app.delete<ById>("/api/rants/:id", async (req, reply) => {
     const job = store.rant(req.params.id)?.job;
     if (job && (job.state === "queued" || job.state === "running")) worker.cancel(job.id);
+    const file = store.audioOf(req.params.id);
+    if (file) shelf.remove(file);
     return store.deleteRant(req.params.id) ? { ok: true } : missing(reply);
   });
   app.post<ById>("/api/rants/:id/analyze", async (req, reply) => {
-    if (!store.rant(req.params.id)) return missing(reply);
-    store.queue(req.params.id, "analyze");
+    const rant = store.rant(req.params.id);
+    if (!rant) return missing(reply);
+    if (!rant.text.trim()) return reply.code(400).send({ error: "There are no words to read yet." });
+    store.queue(rant.id, "analyze");
+    worker.wake();
+    return store.rant(req.params.id);
+  });
+  /** The body is the recording itself; the name is only used for its type. */
+  app.addContentTypeParser("application/octet-stream", (_req, body, done) => done(null, body));
+  app.post<{ Querystring: { name?: string; rant?: string; spoken?: string } }>("/api/audio", { bodyLimit: MAX_AUDIO_BYTES }, async (req, reply) => {
+    const { name = "", rant, spoken } = req.query;
+    if (req.headers["content-type"] !== "application/octet-stream") return reply.code(400).send({ error: "Send a recording." });
+    if (rant && !store.rant(rant)) return missing(reply);
+    if (rant && store.audioOf(rant)) return reply.code(409).send({ error: "This rant already has a recording waiting." });
+    try {
+      return store.rant((await shelf.add(req.body as Readable, name, spoken ? "spoken" : "file", rant))!);
+    } catch (e) {
+      if (e instanceof VoiceError) return reply.code(400).send({ error: e.message });
+      throw e;
+    }
+  });
+  app.post<ById>("/api/rants/:id/transcribe", async (req, reply) => {
+    if (!store.audioOf(req.params.id)) return missing(reply);
+    store.queue(req.params.id, "transcribe");
     worker.wake();
     return store.rant(req.params.id);
   });
@@ -77,6 +126,16 @@ export function buildApp({ store, model, ports }: AppOptions) {
     if (!rant) return missing(reply);
     if (!rant.decisionId) store.saveResult(rant.id, blank("My decision", splitSentences(rant.text)));
     return store.rant(rant.id);
+  });
+  app.get("/api/backup", async (_req, reply) => {
+    const file = join(voice.tempDir, `backup-${crypto.randomUUID()}.db`);
+    try {
+      store.backup(file);
+      const day = new Date().toLocaleDateString("sv");
+      return reply.type("application/octet-stream").header("content-disposition", `attachment; filename="rant-matrix-${day}.db"`).send(readFileSync(file));
+    } finally {
+      rmSync(file, { force: true });
+    }
   });
   app.post("/api/example", async () => {
     const id = store.addRant(sampleDecision.sentences.join(" "), "typed");
@@ -92,6 +151,6 @@ export function buildApp({ store, model, ports }: AppOptions) {
   });
 
   app.addHook("onReady", async () => worker.wake());
-  app.addHook("onClose", async () => { await worker.close(); store.close(); });
-  return { app, worker };
+  app.addHook("onClose", async () => { await inbox?.close(); await worker.close(); store.close(); });
+  return { app, worker, inbox };
 }

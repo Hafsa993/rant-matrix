@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,17 +9,19 @@ import { serveScreens } from "../server/static.ts";
 import { Store } from "../server/store.ts";
 import type { Decision } from "../shared/types.ts";
 import { fakeOllama } from "./fakeOllama.ts";
+import { fakeVoice } from "./fakeVoice.ts";
 import { answers, PET_RANT } from "./script.ts";
 
-let fake: Awaited<ReturnType<typeof fakeOllama>>; let built: ReturnType<typeof buildApp>; let store: Store;
+let fake: Awaited<ReturnType<typeof fakeOllama>>; let built: ReturnType<typeof buildApp>; let store: Store; let v: ReturnType<typeof fakeVoice>;
 const start = async (replies: Parameters<typeof fakeOllama>[0] = answers) => {
   fake = await fakeOllama(replies);
+  v = fakeVoice();
   store = new Store(":memory:");
-  built = buildApp({ store, model: fake.config, ports: [4317] });
+  built = buildApp({ store, model: fake.config, ports: [4317], voice: v.voice, audioDir: join(v.dir, "audio") });
   await built.app.ready();
 };
 beforeEach(() => start());
-afterEach(async () => { await built.app.close(); await fake.close(); });
+afterEach(async () => { await built.app.close(); await fake.close(); v.clean(); });
 const req = async (method: "GET" | "POST" | "PUT" | "DELETE", url: string, payload?: object, headers = {}) => {
   const r = await built.app.inject({ method, url: `/api${url}`, headers: { host: "127.0.0.1:4317", ...headers }, ...(payload ? { payload } : {}) });
   return { code: r.statusCode, body: r.json(), headers: r.headers };
@@ -59,7 +61,7 @@ describe("rant to decision", () => {
     await req("POST", `/rants/${r.id}/analyze`);
     await built.worker.idle();
     expect((await req("GET", `/rants/${r.id}`)).body).toMatchObject({ text: PET_RANT, job: { state: "failed", error: expect.stringContaining("Is it running") } });
-    expect((await req("GET", "/status")).body).toEqual({ model: "offline" });
+    expect((await req("GET", "/status")).body).toMatchObject({ model: "offline", inbox: null });
   });
   it("makes one blank matrix and an example", async () => {
     const r = await add("One. Two.");
@@ -99,6 +101,15 @@ describe("rant to decision", () => {
   });
 });
 
+it("sends a backup and leaves no copy behind", async () => {
+  await add("backed up");
+  const r = await built.app.inject({ url: "/api/backup", headers: { host: "127.0.0.1:4317" } });
+  expect(r.rawPayload.subarray(0, 15).toString()).toBe("SQLite format 3");
+  expect(r.rawPayload.includes("backed up")).toBe(true);
+  expect(r.headers["content-disposition"]).toMatch(/rant-matrix-\d{4}-\d\d-\d\d\.db/);
+  expect(readdirSync(v.voice.tempDir)).toEqual([]);
+});
+
 describe("privacy", () => {
   it.each([
     [{ host: "evil.example" }], [{ host: "127.0.0.1:9999" }], [{ origin: "https://evil.example" }], [{ origin: "null" }],
@@ -122,7 +133,7 @@ describe("screen files", () => {
     mkdirSync(join(dir, "assets"));
     writeFileSync(join(dir, "index.html"), "<p>hi"); writeFileSync(join(dir, "assets", "a.js"), "1");
     await built.app.close();
-    built = buildApp({ store: new Store(":memory:"), model: fake.config, ports: [4317] });
+    built = buildApp({ store: new Store(":memory:"), model: fake.config, ports: [4317], voice: v.voice, audioDir: join(v.dir, "audio") });
     serveScreens(built.app, dir);
     await built.app.ready();
     const get = (url: string, host = "127.0.0.1:4317") => built.app.inject({ url, headers: { host } });

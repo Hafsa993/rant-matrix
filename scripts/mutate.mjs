@@ -4,7 +4,9 @@ import { spawn } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { sets } from "./mutations.mjs";
 const set = sets[process.argv[2]];
-const root = ".mutants";
+// Optional second argument: only planted bugs whose text contains it.
+if (process.argv[3]) set.mutations = set.mutations.filter((m) => m[1].includes(process.argv[3]));
+const root = `.mutants/${process.argv[2]}`;
 rmSync(root, { recursive: true, force: true });
 const run = async (m, i) => {
   const dir = `${root}/${i}`;
@@ -14,7 +16,7 @@ const run = async (m, i) => {
   const src = readFileSync(`${dir}/${m[0]}`, "utf8");
   if (src.split(m[1]).length !== 2) return { m, result: "BAD PATTERN" };
   writeFileSync(`${dir}/${m[0]}`, src.replace(m[1], () => m[2]));
-  const code = await new Promise((done) => spawn(`npx vitest run --root ${dir} --bail 1 ${set.tests[m[0]]}`, { shell: true, stdio: "ignore" }).on("close", done));
+  const code = await new Promise((done) => spawn(`npx vitest run --root ${dir} --bail 1 --no-file-parallelism ${set.tests[m[0]]}`, { shell: true, stdio: "ignore" }).on("close", done));
   return { m, result: code ? "caught" : "SURVIVED" };
 };
 const queue = set.mutations.map((m, i) => [m, i]);
@@ -23,4 +25,4 @@ await Promise.all(Array.from({ length: 4 }, async () => { while (queue.length) o
 rmSync(root, { recursive: true, force: true });
 for (const { m, result } of out) if (result !== "caught") console.log(`${result}: ${m[0]}: ${m[1]} -> ${m[2]}`);
 console.log(`${out.filter((o) => o.result === "caught").length}/${out.length} planted bugs caught`);
-process.exit(out.every((o) => o.result === "caught") ? 0 : 1);
+process.exit(out.length && out.every((o) => o.result === "caught") ? 0 : 1);

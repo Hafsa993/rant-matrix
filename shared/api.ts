@@ -12,6 +12,8 @@ export interface RantView {
   outcome: "decision" | "no-decision" | "crisis" | null;
   decisionId: string | null;
   title: string | null;
+  /** A recording is still waiting to be turned into text. */
+  hasAudio: boolean;
   job: JobView | null;
 }
 
@@ -28,4 +30,9 @@ export const EditSchema: z.ZodType<Edit> = z.discriminatedUnion("type", [
   z.object({ type: z.enum(["merge-options", "merge-factors"]), from: id, into: id }),
 ]);
 export const EditsBody = z.object({ edits: z.array(EditSchema).max(500) });
+export interface Status {
+  model: "ready" | "offline" | "missing-model";
+  voice: boolean;
+  inbox: { path: string; problems: { name: string; reason: string }[] } | null;
+}
 export const RantBody = z.object({ text: z.string().max(200_000), source: z.enum(["typed", "spoken"]).default("typed") });

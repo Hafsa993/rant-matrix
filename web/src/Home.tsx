@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { RantView } from "../../shared/api.ts";
+import type { RantView, Status } from "../../shared/api.ts";
 import { api } from "./api.ts";
 import { go } from "./App.tsx";
 
@@ -25,17 +25,21 @@ export function rantState(r: RantView): string {
   if (r.job?.state === "failed") return `Stopped: ${r.job.error}`;
   if (r.decisionId) return "Decision ready";
   if (r.outcome === "no-decision") return "No decision found";
+  if (r.source !== "typed" && r.text) return "Transcribed. Check it, then build the matrix";
   return "Not analysed yet";
 }
 
 export function Home() {
   const [rants, setRants] = useState<RantView[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<Status | null>(null);
+  const [query, setQuery] = useState("");
   const load = useCallback(async () => {
     try {
       const next = await api.rants();
       setRants(next);
       setError(null);
+      void api.status().then(setStatus, () => {});
       return next.some(active);
     } catch (e) {
       setError((e as Error).message);
@@ -43,6 +47,8 @@ export function Home() {
     }
   }, []);
   usePoll(load);
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = (rants ?? []).filter((r) => { const all = `${r.title ?? ""} ${r.text}`.toLowerCase(); return words.every((w) => all.includes(w)); });
 
   return (
     <main className="mx-auto max-w-3xl p-4 sm:p-8">
@@ -59,9 +65,13 @@ export function Home() {
       )}
       {!!rants?.length && (
         <>
-          <h1 className="mb-4 text-xl font-bold">Your rants</h1>
-          <ul className="panel divide-y divide-line p-0!" aria-label="Your rants">
-            {rants.map((r) => (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <h1 className="text-xl font-bold">Your rants</h1>
+            {rants.length > 1 && <input type="search" className="field max-w-64" aria-label="Search your rants" placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />}
+          </div>
+          {!shown.length && <p className="text-soft" role="status">Nothing mentions “{query.trim()}”.</p>}
+          <ul className="panel divide-y divide-line p-0!" aria-label="Your rants" hidden={!shown.length}>
+            {shown.map((r) => (
               <li key={r.id}>
                 <a className="block px-5 py-4 hover:bg-bg" href={r.decisionId && !active(r) ? `#/decision/${r.decisionId}` : `#/rant/${r.id}`}>
                   <span className="line-clamp-2 font-semibold">{r.title ?? (r.text.slice(0, 140) || "Voice memo")}</span>
@@ -73,7 +83,16 @@ export function Home() {
               </li>
             ))}
           </ul>
+          <p className="mt-3 text-right"><a className="link" href="/api/backup" download>Save a backup</a></p>
         </>
+      )}
+      {status?.inbox && status.voice && (
+        <section className="mt-8 text-sm text-soft" aria-label="Phone recordings">
+          <h2 className="font-semibold text-ink">Voice memos from your phone</h2>
+          <p className="mt-1">Send them to this folder and they show up here:</p>
+          <p className="mt-1 break-all select-all">{status.inbox.path}</p>
+          {status.inbox.problems.map((p) => <p key={p.name} role="alert" className="mt-2 text-bad">{p.name}: {p.reason}</p>)}
+        </section>
       )}
     </main>
   );

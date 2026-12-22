@@ -53,7 +53,7 @@ const pass1 = `Find the decision this person is weighing.
 kind: "decision" if they are choosing between things or whether to do something. "no_decision" if they are only venting or describing. "crisis" only if they suggest they may hurt themselves or are in danger.
 title: the decision as a short question.
 options: each separate course of action they are considering, 1 to 5 words each. Include staying as they are if they mention it as a real possibility. Do not list the same option twice, and leave out options they have already rejected.
-factors: each separate thing that matters to them in choosing, 1 to 3 neutral words each, such as "Pay" or "Commute", never "Better pay". Combine near-duplicates. Do not use an option as a factor.
+factors: each separate thing that matters to them in choosing, 1 to 3 neutral words each, such as "Pay" or "Commute", never "Better pay". Name the subject, not the problem: "Atmosphere", not "Chaos". Two sides of one subject are one factor: a long drive and a short walk to work are both "Commute". Do not use an option as a factor.
 must_have: true only if they say it is absolutely required or non-negotiable.
 
 JSON shape: {"kind":"decision","title":"...","options":[{"name":"...","sentences":[0]}],"factors":[{"name":"...","must_have":false,"sentences":[1]}]}
@@ -124,7 +124,7 @@ export async function extract(rant: string, o: ExtractOptions): Promise<Extracti
 ${list}
 
 Judge by how strongly they talk about it and any priorities they state, not by how often it comes up.
-critical = they could not accept a bad result here. high = a major concern. medium = matters. low = mentioned in passing.
+critical = they could not accept a bad result here. high = a major concern. medium = matters. low = mentioned in passing or they say they barely care. Loving or hating something is high.
 reason: at most 12 words, addressed to them as "you".
 
 JSON shape: {"factors":[{"id":"F1","importance":"high","reason":"..."}]}

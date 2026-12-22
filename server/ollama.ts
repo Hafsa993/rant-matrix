@@ -14,7 +14,7 @@ export interface ModelConfig {
 }
 
 export const defaultModel: ModelConfig = {
-  url: process.env.OLLAMA_URL ?? "http://127.0.0.1:11434",
+  url: process.env.OLLAMA_URL ?? "http://127.0.0.1:11435",
   model: process.env.RANT_MODEL ?? "gpt-oss:20b",
   idleMs: 300_000,
 };

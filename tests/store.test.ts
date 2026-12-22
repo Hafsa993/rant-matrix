@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -30,6 +30,24 @@ describe("saving", () => {
     expect(() => store.edit(id, [{ type: "title", title: "Bad" }, null as never])).toThrow();
     expect(store.decision(id)!.decision.title).toBe("New");
     expect(store.edit("nope", [])).toBeNull();
+  });
+  it("really erases deleted text from the disk", () => {
+    const secret = "PURPLE-ELEPHANT-42";
+    const r = store.addRant(`${secret} ${"filler ".repeat(2000)}`, "typed");
+    store.saveResult(r, { ...make([5], [[5], [1]]), title: secret });
+    const onDisk = () => readdirSync(join(dir, "sub")).some((f) => readFileSync(join(dir, "sub", f)).includes(secret));
+    expect(onDisk()).toBe(true);
+    store.deleteRant(r);
+    expect(onDisk()).toBe(false);
+  });
+  it("makes a backup that opens on its own, while the app keeps running", () => {
+    const r = store.addRant("keep me", "typed");
+    const copy = join(dir, "it's a copy.db");
+    store.backup(copy);
+    store.deleteRant(r);
+    const other = new Store(copy);
+    expect(other.rant(r)!.text).toBe("keep me");
+    other.close();
   });
   it("undoes a half-finished save", () => {
     const r = store.addRant("x", "typed");
