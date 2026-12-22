@@ -10,3 +10,4 @@ playwright-report/
 .env
 .mutants/
 coverage/
+trial/results/

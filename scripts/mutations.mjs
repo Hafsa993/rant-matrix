@@ -1,5 +1,31 @@
 const S = "shared/scoring.ts", D = "shared/edits.ts";
+const N = "shared/sentences.ts", O = "server/ollama.ts", X = "server/extract.ts";
 export const sets = {
+  step2: {
+    tests: { [N]: "tests/sentences.test.ts", [O]: "tests/ollama.test.ts", [X]: "tests/extract.test.ts" },
+    mutations: [
+      [N, "words.length - start > MAX_WORDS", "words.length - start > MAX_WORDS + 1"],
+      [N, "JOINERS.has(word) ||", ""],
+      [N, "parts.push(words.slice(start).join(\" \"));", ""],
+      [O, 'if (c === "\\\\") i++;', ""],
+      [O, "{ stream: true }", "{}"],
+      [O, "      alive();", ""],
+      [O, "if (part.error)", "if (false)"],
+      [O, "if (!finished)", "if (false)"],
+      [O, "attempt === 1", "attempt === 2"],
+      [O, "if (signal?.aborted) throw signal.reason;", ""],
+      [O, "Math.min(32_768,", "Math.min(65_536,"],
+      [X, "n >= 0 && n < count", "n >= 0 && n <= count + 90"],
+      [X, "evidence.length && RATING[r.rating] !== null", "RATING[r.rating] !== null"],
+      [X, "&& !given.has(f)", ""],
+      [X, "if (f.dealbreaker) f.weight = IMPORTANCE.critical", ""],
+      [X, "if (options.length === 1)", "if (false)"],
+      [X, "if (CRISIS.test(rant))", "if (false)"],
+      [X, 'e.code === "invalid"', "true"],
+      [X, ".slice(0, max)", ""],
+      [X, "found.kind === \"no_decision\" ||", ""],
+    ],
+  },
   step1: {
     tests: { [S]: "tests/scoring.test.ts", [D]: "tests/edits.test.ts" },
     mutations: [

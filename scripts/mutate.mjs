@@ -9,7 +9,7 @@ rmSync(root, { recursive: true, force: true });
 const run = async (m, i) => {
   const dir = `${root}/${i}`;
   mkdirSync(dir, { recursive: true });
-  for (const d of ["shared", "server", "web", "tests"]) cpSync(d, `${dir}/${d}`, { recursive: true });
+  for (const d of ["shared", "server", "web", "tests", "trial"]) cpSync(d, `${dir}/${d}`, { recursive: true, filter: (s) => !s.includes("results") });
   cpSync("vitest.config.ts", `${dir}/vitest.config.ts`);
   const src = readFileSync(`${dir}/${m[0]}`, "utf8");
   if (src.split(m[1]).length !== 2) return { m, result: "BAD PATTERN" };
