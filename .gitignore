@@ -1,0 +1,10 @@
+node_modules/
+dist/
+data/
+inbox/
+models/
+tools/
+test-results/
+playwright-report/
+*.log
+.env
