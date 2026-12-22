@@ -7,7 +7,7 @@ import { make } from "./helpers.ts";
 const named = (): Extraction => {
   const d = make([8, 3], [[5, null], [1, 4]], [0]);
   d.options[0]!.name = "Honda"; d.options[1]!.name = "Skoda"; d.factors[0]!.name = "Boot"; d.factors[1]!.name = "Price";
-  return { kind: "decision", decision: d, warnings: [] };
+  return { kind: "decision", decision: d };
 };
 const gold: Gold = {
   id: "g", rant: "", options: [/honda/i, /skoda/i], notOptions: [/mazda/i], factors: [/boot/i, /price/i], musts: [/boot/i],

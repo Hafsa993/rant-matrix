@@ -11,3 +11,4 @@ playwright-report/
 .mutants/
 coverage/
 trial/results/
+.e2e-dist/

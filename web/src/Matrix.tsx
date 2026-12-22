@@ -174,7 +174,7 @@ function RankRow({ row }: { row: ReturnType<typeof rank>["ranked"][number] }) {
   );
 }
 
-function AddItem({ label, onAdd }: { label: string; onAdd: (name: string) => void }) {
+export function AddItem({ label, onAdd }: { label: string; onAdd: (name: string) => void }) {
   const [name, setName] = useState("");
   return (
     <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (name.trim()) { onAdd(name); setName(""); } }}>

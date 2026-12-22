@@ -1,0 +1,71 @@
+import type { RantView, Source } from "../../shared/api.ts";
+import { applyEdit, type Edit } from "../../shared/edits.ts";
+import type { Decision } from "../../shared/types.ts";
+
+export async function call<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, {
+      method, keepalive,
+      ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+    });
+  } catch {
+    throw new Error("Can’t reach the app. Is it still running?");
+  }
+  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok) throw new Error(data.error ?? "Something went wrong.");
+  return data;
+}
+
+export const api = {
+  rants: () => call<RantView[]>("GET", "/rants"),
+  rant: (id: string) => call<RantView>("GET", `/rants/${id}`),
+  status: () => call<{ model: "ready" | "offline" | "missing-model" }>("GET", "/status"),
+  addRant: (text: string, source: Source) => call<RantView>("POST", "/rants", { text, source }),
+  setText: (id: string, text: string) => call<RantView>("PUT", `/rants/${id}`, { text }),
+  deleteRant: (id: string) => call("DELETE", `/rants/${id}`),
+  analyze: (id: string) => call<RantView>("POST", `/rants/${id}/analyze`),
+  blank: (id: string) => call<RantView>("POST", `/rants/${id}/blank`),
+  example: () => call<RantView>("POST", "/example"),
+  cancel: (jobId: string) => call("POST", `/jobs/${jobId}/cancel`),
+  decision: (id: string) => call<{ decision: Decision; rantId: string }>("GET", `/decisions/${id}`),
+};
+
+/**
+ * Shows edits at once and saves them shortly after, in order. Failed saves stay
+ * queued and are sent again with the next edit or retry.
+ */
+export class DecisionEditor {
+  decision: Decision;
+  error: string | null = null;
+  private pending: Edit[] = [];
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private sending: Promise<void> | null = null;
+
+  constructor(start: Decision, private changed: () => void, private delay = 250) { this.decision = start; }
+
+  edit = (e: Edit) => {
+    this.decision = applyEdit(this.decision, e);
+    const last = this.pending.at(-1);
+    // Dragging a slider makes many changes; only the last one matters.
+    if (e.type === "weight" && last?.type === "weight" && last.factorId === e.factorId) this.pending[this.pending.length - 1] = e;
+    else this.pending.push(e);
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => void this.flush(), this.delay);
+    this.changed();
+  };
+  get unsaved() { return this.pending.length > 0 || this.sending !== null; }
+
+  async flush(keepalive = false): Promise<void> {
+    clearTimeout(this.timer);
+    if (this.sending) await this.sending;
+    if (!this.pending.length) return;
+    const batch = this.pending;
+    this.pending = [];
+    this.sending = call("POST", `/decisions/${this.decision.id}/edits`, { edits: batch }, keepalive)
+      .then(() => { this.error = null; })
+      .catch((e: Error) => { this.pending = [...batch, ...this.pending]; this.error = e.message; })
+      .finally(() => { this.sending = null; this.changed(); });
+    await this.sending;
+  }
+}

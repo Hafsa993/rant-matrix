@@ -1,0 +1,36 @@
+import { createServer, type AddressInfo } from "node:net";
+import { resolve } from "node:path";
+import { test as base } from "@playwright/test";
+import { buildApp } from "../../server/app.ts";
+import { serveScreens } from "../../server/static.ts";
+import { Store } from "../../server/store.ts";
+import { fakeOllama } from "../fakeOllama.ts";
+import { answers } from "../script.ts";
+
+const freePort = () => new Promise<number>((done) => {
+  const s = createServer().listen(0, "127.0.0.1", () => { const { port } = s.address() as AddressInfo; s.close(() => done(port)); });
+});
+
+export interface Rig { url: string; store: Store; ai: { hold: boolean; broken: boolean } }
+
+/** Each test gets its own app, empty database and fake AI. Any browser error fails the test. */
+export const test = base.extend<{ rig: Rig; allowErrors: boolean }>({
+  allowErrors: [false, { option: true }],
+  rig: async ({ page, allowErrors }, use) => {
+    const ai = { hold: false, broken: false };
+    const fake = await fakeOllama((call) => ai.hold ? () => {} : ai.broken ? "not json" : answers(call));
+    const store = new Store(":memory:");
+    const port = await freePort();
+    const { app } = buildApp({ store, model: { ...fake.config, idleMs: 60_000 }, ports: [port] });
+    serveScreens(app, resolve(".e2e-dist"));
+    await app.listen({ host: "127.0.0.1", port });
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+    await use({ url: `http://127.0.0.1:${port}`, store, ai });
+    await app.close();
+    await fake.close();
+    if (!allowErrors) base.expect(errors).toEqual([]);
+  },
+});
+export { expect } from "@playwright/test";

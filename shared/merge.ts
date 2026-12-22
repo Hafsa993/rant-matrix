@@ -1,0 +1,66 @@
+import type { Decision, Factor, Option, Score } from "./types.ts";
+
+const key = (s: string) => s.trim().toLowerCase();
+const names = (x: { name: string; aliases: string[] }) => [x.name, ...x.aliases].map(key);
+
+/**
+ * Combines a fresh AI result with the decision you already have. Anything you added,
+ * renamed, set or removed is kept; everything else is replaced by the new result.
+ */
+export function mergeRerun(old: Decision, fresh: Decision): Decision {
+  // The rant may have changed, so old sentence numbers are looked up again by their text.
+  const remap = (evidence: number[]) =>
+    [...new Set(evidence.map((n) => fresh.sentences.indexOf(old.sentences[n] ?? "")).filter((n) => n >= 0))].sort((a, b) => a - b);
+  const removed = new Set(old.removed.map(key));
+  const idMap = new Map<string, string>();
+
+  function combine<T extends Option | Factor>(olds: T[], news: T[], keepFrom: (o: T, n: T | undefined) => T, isYours: (o: T) => boolean): T[] {
+    const left = news.filter((n) => !removed.has(key(n.name)));
+    const out: T[] = [];
+    for (const o of olds) {
+      const matches = left.filter((n) => names(o).includes(key(n.name)));
+      for (const m of matches) { idMap.set(m.id, o.id); left.splice(left.indexOf(m), 1); }
+      if (matches.length || isYours(o)) out.push(keepFrom(o, matches[0]));
+    }
+    return [...out, ...left];
+  }
+  const yourScore = (s: Score) => s.origin === "user";
+
+  const options = combine<Option>(
+    old.options, fresh.options,
+    (o, n) => ({ ...o, evidence: n?.evidence ?? remap(o.evidence) }),
+    (o) => o.origin === "user" || old.scores.some((s) => yourScore(s) && s.optionId === o.id),
+  );
+  const factors = combine<Factor>(
+    old.factors, fresh.factors,
+    (o, n) => ({
+      ...o,
+      evidence: n?.evidence ?? remap(o.evidence),
+      reason: n?.reason ?? o.reason,
+      weight: o.weightOrigin === "user" || !n ? o.weight : n.weight,
+      dealbreaker: o.dealbreakerOrigin === "user" || !n ? o.dealbreaker : n.dealbreaker,
+    }),
+    (o) => o.origin === "user" || o.weightOrigin === "user" || o.dealbreakerOrigin === "user" || old.scores.some((s) => yourScore(s) && s.factorId === o.id),
+  );
+
+  const cells = new Map<string, Score>();
+  const put = (s: Score) => cells.set(`${s.optionId}|${s.factorId}`, s);
+  // First match wins when two new items map onto one of yours, unless the first was unknown.
+  for (const s of fresh.scores) {
+    const moved = { ...s, optionId: idMap.get(s.optionId) ?? s.optionId, factorId: idMap.get(s.factorId) ?? s.factorId };
+    const there = cells.get(`${moved.optionId}|${moved.factorId}`);
+    if (!there || there.value === null) put(moved);
+  }
+  for (const s of old.scores) if (yourScore(s)) put({ ...s, evidence: remap(s.evidence) });
+  const has = (xs: { id: string }[], id: string) => xs.some((x) => x.id === id);
+
+  return {
+    ...old,
+    sentences: fresh.sentences,
+    warnings: fresh.warnings,
+    reviewed: false,
+    options,
+    factors,
+    scores: [...cells.values()].filter((s) => has(options, s.optionId) && has(factors, s.factorId)),
+  };
+}

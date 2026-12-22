@@ -1,6 +1,34 @@
 const S = "shared/scoring.ts", D = "shared/edits.ts";
 const N = "shared/sentences.ts", O = "server/ollama.ts", X = "server/extract.ts";
+const M = "shared/merge.ts", T = "server/store.ts", W = "server/worker.ts", A = "server/app.ts", C = "web/src/api.ts";
 export const sets = {
+  step3: {
+    tests: { [M]: "tests/merge.test.ts", [T]: "tests/store.test.ts tests/app.test.ts", [W]: "tests/store.test.ts tests/app.test.ts", [A]: "tests/app.test.ts", [C]: "tests/editor.test.ts" },
+    mutations: [
+      [M, 'o.weightOrigin === "user" || !n ? o.weight', "!n ? o.weight"],
+      [M, 'o.dealbreakerOrigin === "user" || !n ? o.dealbreaker', "!n ? o.dealbreaker"],
+      [M, "!removed.has(key(n.name))", "true"],
+      [M, "[x.name, ...x.aliases].map(key)", "[x.name].map(key)"],
+      [M, "matches.length || isYours(o)", "matches.length"],
+      [M, "if (!there || there.value === null)", ""],
+      [M, 'put({ ...s, evidence: remap(s.evidence) })', "put(s)"],
+      [T, "SET state = 'queued', done = 0 WHERE state = 'running'", "SET done = 0 WHERE state = 'running'"],
+      [T, 'this.db.exec("ROLLBACK");', 'this.db.exec("COMMIT");'],
+      [T, "if (open) return open.id as string;", ""],
+      [T, "SELECT min(seq) FROM jobs WHERE state = 'queued'", "SELECT max(seq) FROM jobs WHERE state = 'queued'"],
+      [T, "PRAGMA foreign_keys = ON;", "PRAGMA foreign_keys = OFF;"],
+      [T, "label = ? WHERE id = ? AND state = 'running'", "label = ? WHERE id = ?"],
+      [W, "this.closed || this.loop", "this.closed"],
+      [W, "if (!this.closed) this.store.finish", "this.store.finish"],
+      [W, "this.current.stop.abort(new Error(\"cancelled\"))", "void 0"],
+      [A, 'hosts.has(req.headers.host ?? "") &&', ""],
+      [A, '&& (!origin || hosts.has(origin.replace(/^http:\\/\\//, "")))', ""],
+      [A, "if (!rant.decisionId) store.saveResult", "store.saveResult"],
+      [C, "this.pending = [...batch, ...this.pending]", "this.pending = [...this.pending, ...batch]"],
+      [C, "if (this.sending) await this.sending;", ""],
+      [C, "last.factorId === e.factorId", "true"],
+    ],
+  },
   step2: {
     tests: { [N]: "tests/sentences.test.ts", [O]: "tests/ollama.test.ts", [X]: "tests/extract.test.ts" },
     mutations: [

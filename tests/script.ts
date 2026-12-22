@@ -1,0 +1,19 @@
+import type { Call } from "./fakeOllama.ts";
+
+/** Model replies for a simple two-option rant. */
+export const answers = (call: Call): object => {
+  const ask = call.messages[1]!.content;
+  if (ask.includes("Find the decision")) {
+    if (ask.includes("just venting")) return { kind: "no_decision", title: "", options: [], factors: [] };
+    return {
+      kind: "decision", title: "Cat or dog?",
+      options: [{ name: "Cat", sentences: [0] }, { name: "Dog", sentences: [0] }],
+      factors: [{ name: "Cost", must_have: false, sentences: [1] }, { name: "Company", must_have: false, sentences: [2] }],
+    };
+  }
+  if (ask.includes("How much does each")) return { factors: [{ id: "F1", importance: "medium", reason: "" }, { id: "F2", importance: "high", reason: "" }] };
+  return ask.includes('only this option: "Cat"')
+    ? { ratings: [{ id: "F1", rating: "good", sentences: [1] }, { id: "F2", rating: "okay", sentences: [2] }] }
+    : { ratings: [{ id: "F1", rating: "bad", sentences: [1] }, { id: "F2", rating: "very good", sentences: [2] }] };
+};
+export const PET_RANT = "Cat or dog, help. Cats are cheap and dogs cost a lot. A dog is proper company, a cat is ok.";

@@ -56,10 +56,10 @@ describe("talking to Ollama", () => {
     expect(ctx[1]!).toBeGreaterThan(15_000);
     expect(ctx[2]).toBe(32_768);
   });
-  it("only sends the thinking setting to gpt-oss", async () => {
+  it.each([["gpt-oss:20b", "low"], ["qwen3:8b", false], ["gemma3:12b", undefined]])("sets thinking for %s to %s", async (model, think) => {
     fake = await fakeOllama([{ a: 1 }]);
-    await ask({ ...fake.config, model: "qwen3:8b" });
-    expect(fake.calls[0]).not.toHaveProperty("think");
+    await ask({ ...fake.config, model });
+    expect(fake.calls[0]!.think).toBe(think);
   });
   it.each<[string, Parameters<typeof fakeOllama>[0], string]>([
     ["a missing model", [(r) => { r.statusCode = 404; r.end("{}"); }], "missing-model"],

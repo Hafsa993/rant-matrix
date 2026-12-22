@@ -2,12 +2,13 @@ import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
 type Reply = string | object | ((res: ServerResponse) => void);
-export interface Call { model: string; format: unknown; messages: { role: string; content: string }[]; options: Record<string, number>; think?: string }
+export interface Call { model: string; format: unknown; messages: { role: string; content: string }[]; options: Record<string, number>; think?: string | boolean }
 
 /** A stand-in for Ollama that answers with scripted replies, in order, split into small pieces. */
 export async function fakeOllama(replies: Reply[] | ((call: Call, n: number) => Reply)) {
   const calls: Call[] = [];
   const server = createServer((req, res) => {
+    if (req.url === "/api/tags") return void res.end(JSON.stringify({ models: [{ name: "gpt-oss:20b" }] }));
     let body = "";
     req.on("data", (b) => (body += b));
     req.on("end", () => {

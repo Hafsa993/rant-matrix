@@ -28,7 +28,7 @@ const Ratings = z.object({
 });
 
 export type Extraction =
-  | { kind: "decision"; decision: Decision; warnings: string[] }
+  | { kind: "decision"; decision: Decision}
   | { kind: "no-decision"; sentences: string[] }
   | { kind: "crisis"; sentences: string[] };
 
@@ -94,13 +94,13 @@ export async function extract(rant: string, o: ExtractOptions): Promise<Extracti
   if (found.kind === "crisis") return { kind: "crisis", sentences };
 
   const options: Option[] = tidy(found.options, sentences.length, MAX_OPTIONS)
-    .map((x) => ({ id: newId(), name: x.name, origin: "ai", evidence: x.sentences }));
+    .map((x) => ({ id: newId(), name: x.name, aliases: [], origin: "ai", evidence: x.sentences }));
   if (found.kind === "no_decision" || options.length === 0) return { kind: "no-decision", sentences };
-  if (options.length === 1) options.push({ id: newId(), name: "Leave things as they are", origin: "ai", evidence: [] });
+  if (options.length === 1) options.push({ id: newId(), name: "Leave things as they are", aliases: [], origin: "ai", evidence: [] });
 
   const factors: Factor[] = tidy(found.factors, sentences.length, MAX_FACTORS).map((x) => ({
-    id: newId(), name: x.name, weight: IMPORTANCE.medium, weightOrigin: "ai", reason: "",
-    dealbreaker: x.must_have, origin: "ai", evidence: x.sentences,
+    id: newId(), name: x.name, aliases: [], weight: IMPORTANCE.medium, weightOrigin: "ai", reason: "",
+    dealbreaker: x.must_have, dealbreakerOrigin: "ai", origin: "ai", evidence: x.sentences,
   }));
 
   const warnings: string[] = [];
@@ -161,5 +161,5 @@ Include every factor once.`), Ratings, o.signal), `The AI couldn’t score “${
   o.onProgress?.(total, total, "Done");
 
   const title = found.title.trim().slice(0, 120) || "Untitled decision";
-  return { kind: "decision", decision: { id: newId(), title, sentences, options, factors, scores }, warnings };
+  return { kind: "decision", decision: { id: newId(), title, sentences, options, factors, scores, removed: [], warnings, reviewed: false } };
 }

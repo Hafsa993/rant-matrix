@@ -1,0 +1,131 @@
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import type { JobState, JobView, RantView, Source } from "../shared/api.ts";
+import { applyEdit, type Edit } from "../shared/edits.ts";
+import { mergeRerun } from "../shared/merge.ts";
+import type { Decision } from "../shared/types.ts";
+
+export interface Job { id: string; rantId: string; type: JobView["type"] }
+type Row = Record<string, string | number | null>;
+
+export class Store {
+  private db: DatabaseSync;
+
+  constructor(file: string) {
+    if (file !== ":memory:") mkdirSync(dirname(file), { recursive: true });
+    this.db = new DatabaseSync(file);
+    this.db.exec(`
+      PRAGMA journal_mode = WAL;
+      PRAGMA foreign_keys = ON;
+      CREATE TABLE IF NOT EXISTS rants (
+        id TEXT PRIMARY KEY, text TEXT NOT NULL, source TEXT NOT NULL, created_at INTEGER NOT NULL, outcome TEXT
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS decisions (
+        id TEXT PRIMARY KEY, rant_id TEXT NOT NULL UNIQUE REFERENCES rants(id) ON DELETE CASCADE,
+        doc TEXT NOT NULL, updated_at INTEGER NOT NULL
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS jobs (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE,
+        rant_id TEXT NOT NULL REFERENCES rants(id) ON DELETE CASCADE,
+        type TEXT NOT NULL, state TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, total INTEGER NOT NULL DEFAULT 0,
+        label TEXT NOT NULL DEFAULT '', error TEXT
+      ) STRICT;
+    `);
+    // Work that was interrupted by closing the app starts again.
+    this.db.exec("UPDATE jobs SET state = 'queued', done = 0 WHERE state = 'running'");
+  }
+
+  close() { this.db.close(); }
+
+  private tx<T>(fn: () => T): T {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const out = fn();
+      this.db.exec("COMMIT");
+      return out;
+    } catch (e) {
+      this.db.exec("ROLLBACK");
+      throw e;
+    }
+  }
+  private get(sql: string, ...args: (string | number | null)[]) { return this.db.prepare(sql).get(...args) as Row | undefined; }
+  private run(sql: string, ...args: (string | number | null)[]) { return Number(this.db.prepare(sql).run(...args).changes); }
+
+  // --- rants ---
+  addRant(text: string, source: Source, now = Date.now()): string {
+    const id = crypto.randomUUID();
+    this.run("INSERT INTO rants (id, text, source, created_at) VALUES (?, ?, ?, ?)", id, text, source, now);
+    return id;
+  }
+  setText(id: string, text: string) { return this.run("UPDATE rants SET text = ? WHERE id = ?", text, id) > 0; }
+  setOutcome(id: string, outcome: RantView["outcome"]) { this.run("UPDATE rants SET outcome = ? WHERE id = ?", outcome, id); }
+  deleteRant(id: string) { return this.run("DELETE FROM rants WHERE id = ?", id) > 0; }
+
+  private view = (r: Row): RantView => ({
+    id: r.id as string,
+    text: r.text as string,
+    source: r.source as Source,
+    createdAt: r.created_at as number,
+    outcome: r.outcome as RantView["outcome"],
+    decisionId: r.decision_id as string | null,
+    title: r.title as string | null,
+    job: r.job_id ? {
+      id: r.job_id as string, type: r.type as JobView["type"], state: r.state as JobState,
+      done: r.done as number, total: r.total as number, label: r.label as string, error: r.error as string | null,
+    } : null,
+  });
+  private static VIEW = `
+    SELECT r.*, d.id AS decision_id, json_extract(d.doc, '$.title') AS title,
+      j.id AS job_id, j.type, j.state, j.done, j.total, j.label, j.error
+    FROM rants r LEFT JOIN decisions d ON d.rant_id = r.id
+    LEFT JOIN jobs j ON j.seq = (SELECT max(seq) FROM jobs WHERE rant_id = r.id)`;
+  rants() { return (this.db.prepare(`${Store.VIEW} ORDER BY r.created_at DESC, r.rowid DESC`).all() as Row[]).map(this.view); }
+  rant(id: string) { const r = this.get(`${Store.VIEW} WHERE r.id = ?`, id); return r ? this.view(r) : null; }
+
+  // --- decisions ---
+  decision(id: string): { decision: Decision; rantId: string } | null {
+    const r = this.get("SELECT doc, rant_id FROM decisions WHERE id = ?", id);
+    return r ? { decision: JSON.parse(r.doc as string) as Decision, rantId: r.rant_id as string } : null;
+  }
+  /** Saves an AI result. If the rant already has a decision, your edits to it are kept. */
+  saveResult(rantId: string, fresh: Decision, now = Date.now()): string {
+    return this.tx(() => {
+      const r = this.get("SELECT doc FROM decisions WHERE rant_id = ?", rantId);
+      const doc = r ? mergeRerun(JSON.parse(r.doc as string) as Decision, fresh) : fresh;
+      this.run(
+        "INSERT INTO decisions (id, rant_id, doc, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (rant_id) DO UPDATE SET doc = excluded.doc, updated_at = excluded.updated_at",
+        doc.id, rantId, JSON.stringify(doc), now,
+      );
+      this.setOutcome(rantId, "decision");
+      return doc.id;
+    });
+  }
+  edit(id: string, edits: Edit[], now = Date.now()): Decision | null {
+    return this.tx(() => {
+      const found = this.decision(id);
+      if (!found) return null;
+      const next = edits.reduce(applyEdit, found.decision);
+      if (next !== found.decision) this.run("UPDATE decisions SET doc = ?, updated_at = ? WHERE id = ?", JSON.stringify(next), now, id);
+      return next;
+    });
+  }
+
+  // --- jobs ---
+  /** Queues work for a rant, or returns the job already waiting or running. */
+  queue(rantId: string, type: Job["type"]): string {
+    return this.tx(() => {
+      const open = this.get("SELECT id FROM jobs WHERE rant_id = ? AND state IN ('queued', 'running')", rantId);
+      if (open) return open.id as string;
+      const id = crypto.randomUUID();
+      this.run("INSERT INTO jobs (id, rant_id, type, state, label) VALUES (?, ?, ?, 'queued', 'Waiting')", id, rantId, type);
+      return id;
+    });
+  }
+  takeJob(): Job | null {
+    const r = this.get("UPDATE jobs SET state = 'running' WHERE seq = (SELECT min(seq) FROM jobs WHERE state = 'queued') RETURNING id, rant_id, type");
+    return r ? { id: r.id as string, rantId: r.rant_id as string, type: r.type as Job["type"] } : null;
+  }
+  progress(id: string, done: number, total: number, label: string) { this.run("UPDATE jobs SET done = ?, total = ?, label = ? WHERE id = ? AND state = 'running'", done, total, label, id); }
+  finish(id: string, state: "done" | "failed" | "cancelled", error: string | null = null) { return this.run("UPDATE jobs SET state = ?, error = ? WHERE id = ? AND state IN ('queued', 'running')", state, error, id) > 0; }
+}

@@ -31,8 +31,8 @@ const decision = async (...a: Parameters<typeof run>) => {
 describe("extraction", () => {
   it("builds a full matrix in three passes", async () => {
     const seen: string[] = [];
-    const { decision: d, warnings } = await decision([items, weights, good, none], RANT, { onProgress: (a: number, b: number, l: string) => seen.push(`${a}/${b} ${l}`) });
-    expect(warnings).toEqual([]);
+    const { decision: d } = await decision([items, weights, good, none], RANT, { onProgress: (a: number, b: number, l: string) => seen.push(`${a}/${b} ${l}`) });
+    expect(d.warnings).toEqual([]);
     expect(d.title).toBe("Take the job?");
     expect(d.factors.map((f) => [f.name, f.weight, f.dealbreaker])).toEqual([["Pay", 8, false], ["Commute", 3, false], ["Insurance", 10, true]]);
     expect(d.scores.map((s) => s.value)).toEqual([5, 1, null, null, null, null]);
@@ -64,9 +64,9 @@ describe("extraction", () => {
     expect(d.scores.filter((s) => s.value !== null).map((s) => s.value)).toEqual([4]);
   });
   it("keeps going with gaps when a later pass fails twice", async () => {
-    const { decision: d, warnings } = await decision([items, "bad", "bad", "bad", "bad", good]);
-    expect(warnings).toHaveLength(2);
-    expect(warnings[1]).toContain("Take job");
+    const { decision: d } = await decision([items, "bad", "bad", "bad", "bad", good]);
+    expect(d.warnings).toHaveLength(2);
+    expect(d.warnings[1]).toContain("Take job");
     expect(d.factors.map((f) => f.weight)).toEqual([5, 5, 10]);
     expect(d.scores.map((s) => s.value)).toEqual([null, null, null, 5, 1, null]);
   });
@@ -77,8 +77,8 @@ describe("extraction", () => {
     await expect(run(["x", "y"])).rejects.toMatchObject({ code: "invalid" });
   });
   it("warns when nothing matters, without more calls", async () => {
-    const { decision: d, warnings } = await decision([{ ...items, factors: [] }]);
-    expect([d.factors.length, d.scores.length, warnings.length, fake.calls.length]).toEqual([0, 0, 1, 1]);
+    const { decision: d } = await decision([{ ...items, factors: [] }]);
+    expect([d.factors.length, d.scores.length, d.warnings.length, fake.calls.length]).toEqual([0, 0, 1, 1]);
   });
   it.each([[{ ...items, kind: "no_decision" }], [{ ...items, options: [] }]])("recognises that there is no decision", async (reply) => {
     expect((await run([reply])).kind).toBe("no-decision");

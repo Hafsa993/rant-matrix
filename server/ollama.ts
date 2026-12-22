@@ -41,6 +41,13 @@ export function findJson(text: string): unknown {
   throw new ModelError("invalid", "The model did not return JSON.");
 }
 
+/** Long hidden reasoning is slow on a laptop, so it is kept short or off where the model allows it. */
+function thinking(model: string) {
+  if (model.startsWith("gpt-oss")) return { think: "low" };
+  if (model.startsWith("qwen3")) return { think: false };
+  return {};
+}
+
 async function send(config: ModelConfig, messages: Message[], schema: unknown, signal?: AbortSignal): Promise<string> {
   const idle = new AbortController();
   let timer = setTimeout(() => idle.abort(), config.idleMs);
@@ -54,7 +61,7 @@ async function send(config: ModelConfig, messages: Message[], schema: unknown, s
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         model: config.model, messages, format: schema, stream: true, keep_alive: "5m",
-        ...(config.model.startsWith("gpt-oss") ? { think: "low" } : {}),
+        ...thinking(config.model),
         options: { temperature: 0, seed: 1, num_ctx, num_predict: 5_000 },
       }),
       signal: signal ? AbortSignal.any([signal, idle.signal]) : idle.signal,
@@ -109,5 +116,16 @@ export async function askJson<T>(config: ModelConfig, messages: Message[], shape
     }
     if (attempt === 1) throw new ModelError("invalid", "The model’s answer didn’t have the right shape.");
     history = [...messages, { role: "assistant", content: text }, { role: "user", content: `That did not fit the required JSON:\n${problem}\nReply again with only the corrected JSON object.` }];
+  }
+}
+
+export type ModelStatus = "ready" | "offline" | "missing-model";
+export async function modelStatus(config: ModelConfig): Promise<ModelStatus> {
+  try {
+    const res = await fetch(`${config.url}/api/tags`, { signal: AbortSignal.timeout(2_000) });
+    const { models } = (await res.json()) as { models: { name: string }[] };
+    return models.some((m) => m.name === config.model || m.name === `${config.model}:latest`) ? "ready" : "missing-model";
+  } catch {
+    return "offline";
   }
 }
