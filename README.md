@@ -7,6 +7,8 @@ Everything runs on this computer: no accounts, no cloud, and it works offline.
 
 Double-click **Start Rant Matrix.cmd**. Your browser opens at http://127.0.0.1:4317. Close the black window to stop.
 
+For a desktop icon, double-click **Add Desktop Icon.cmd** once. Do it again if you move this folder.
+
 - **Type or talk** on the New rant page, or add a voice memo there.
 - **From your phone:** send voice memos to the `inbox` folder, for example with LocalSend with its save folder set to `inbox`. They appear on the home page. Originals are never changed.
 - **Check the transcript**, build the matrix, confirm what the AI heard, then move the sliders.
