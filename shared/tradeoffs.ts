@@ -1,4 +1,5 @@
 import { MAX_WEIGHT } from "./scoring.ts";
+import { answers } from "./outcomes.ts";
 import type { Decision } from "./types.ts";
 
 /** A factor your options really differ on, with its two ends. */
@@ -23,10 +24,7 @@ export function swings(d: Decision): Swing[] {
   return d.factors
     .filter((f) => !f.dealbreaker && f.weight > 0)
     .flatMap((f): Swing[] => {
-      const known = d.options.flatMap((o) => {
-        const value = d.scores.find((s) => s.optionId === o.id && s.factorId === f.id)?.value;
-        return value ? [{ value, option: o.name }] : [];
-      }).sort((a, b) => b.value - a.value);
+      const known = d.options.flatMap((o) => answers(d, o, f.id).flatMap(({ outcome, value }) => (value ? [{ value, option: outcome ? `${o.name}, ${outcome.name}` : o.name }] : []))).sort((a, b) => b.value - a.value);
       const [best, worst] = [known[0], known.at(-1)];
       return best && worst && best.value > worst.value ? [{ factorId: f.id, name: f.name, weight: f.weight, best, worst }] : [];
     })

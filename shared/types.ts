@@ -1,6 +1,18 @@
 export type Origin = "ai" | "user";
 export type ScoreValue = 1 | 2 | 3 | 4 | 5;
 
+/** One way an option could turn out. */
+export interface Outcome {
+  id: string;
+  name: string;
+  /** Percent, 0 to 100. null means nobody has said. */
+  chance: number | null;
+  /** Only the scores that differ from the option's shared ones, by factor. null means unknown. */
+  scores: Record<string, ScoreValue | null>;
+  origin: Origin;
+  evidence: number[];
+}
+
 export interface Option {
   id: string;
   name: string;
@@ -9,6 +21,8 @@ export interface Option {
   origin: Origin;
   /** Sentence numbers in the rant that support this item. */
   evidence: number[];
+  /** Two or more ways it could turn out. An empty list means you said it can only go one way. */
+  outcomes?: Outcome[];
 }
 
 export interface Factor {

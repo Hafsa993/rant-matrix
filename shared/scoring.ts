@@ -1,4 +1,5 @@
-import type { Decision, Factor } from "./types.ts";
+import { chances, expected, outcomesOf, scoreIn } from "./outcomes.ts";
+import type { Decision, Factor, Option, ScoreValue } from "./types.ts";
 
 /** Unknown cells count as the middle score for ranking. */
 export const NEUTRAL = 3;
@@ -17,10 +18,22 @@ export interface RankedOption {
   /** Score if every unknown turned out as bad / as good as possible. */
   low: number | null;
   high: number | null;
-  /** Names of must-haves this option fails. */
+  /** Names of must-haves this option fails, however it turns out. */
   failed: string[];
   /** Names of must-haves we know nothing about for this option. */
   unconfirmed: string[];
+  /** Only for options that could turn out several ways. The score above is their average. */
+  outcomes?: RankedOutcome[];
+}
+
+export interface RankedOutcome {
+  id: string;
+  name: string;
+  /** Percent, or null when nobody has said. */
+  chance: number | null;
+  score: number | null;
+  /** Must-haves this outcome fails. An option is only ruled out when every possible outcome fails one. */
+  failed: string[];
 }
 
 export type Status =
@@ -81,9 +94,41 @@ function average(factors: Factor[], weights: Weights, value: (f: Factor) => numb
   return total > 0 ? sum / total : null;
 }
 
+/** What an option is worth on a factor, averaged over its outcomes. */
+function worth(o: Option, f: Factor, shared: ScoreValue | null): { value: number; known: boolean } {
+  const outs = outcomesOf(o);
+  if (!outs.length) return { value: shared ?? NEUTRAL, known: shared !== null };
+  const c = chances(outs);
+  const each = outs.map((x) => scoreIn(x, f.id, shared));
+  return { value: each.reduce<number>((n, v, i) => n + (v ?? NEUTRAL) * c.share[i]!, 0), known: each.every((v, i) => v !== null || !c.possible[i]) };
+}
+
+function rankOutcomes(o: Option, factors: Factor[], weights: Weights, get: (optionId: string, factorId: string) => ScoreValue | null): RankedOption {
+  const outs = outcomesOf(o);
+  const c = chances(outs);
+  const musts = factors.filter((f) => f.dealbreaker);
+  const value = (i: number, f: Factor) => scoreIn(outs[i]!, f.id, get(o.id, f.id));
+  const avg = (fill: number) => outs.map((_, i) => average(factors, weights, (f) => value(i, f) ?? fill));
+  const [mid, low, high] = [avg(NEUTRAL), avg(1), avg(5)];
+  const all = mid.some((x) => x === null) ? null : expected(outs, c, { mid: mid as number[], low: low as number[], high: high as number[] });
+  const failed = outs.map((_, i) => musts.filter((f) => (value(i, f) ?? 5) <= FAIL_AT).map((f) => f.name));
+  const out = failed.every((names, i) => names.length > 0 || !c.possible[i]);
+  return {
+    optionId: o.id,
+    name: o.name,
+    score: all && all.mid,
+    low: all && all.low,
+    high: all && all.high,
+    failed: out ? [...new Set(failed.filter((_, i) => c.possible[i]).flat())] : [],
+    unconfirmed: musts.filter((f) => outs.some((_, i) => c.possible[i] && value(i, f) === null)).map((f) => f.name),
+    outcomes: outs.map((x, i) => ({ id: x.id, name: x.name, chance: x.chance, score: mid[i]!, failed: c.possible[i] ? failed[i]! : [] })),
+  };
+}
+
 function rankOptions(d: Decision, weights: Weights): RankedOption[] {
   const get = scoreLookup(d);
   const rows = d.options.map((o, index) => {
+    if (outcomesOf(o).length) return { index, row: rankOutcomes(o, d.factors, weights, get) };
     const avg = (fill: number) => average(d.factors, weights, (f) => get(o.id, f.id) ?? fill);
     const musts = d.factors.filter((f) => f.dealbreaker);
     return {
@@ -130,7 +175,9 @@ export function rank(d: Decision): Ranking {
   if (gap <= EPS) return done("tie", first, second);
   if (gap < CLOSE_GAP - EPS) return done("too-close", first, second);
   const overlaps = eligible.slice(1).some((r) => r.high! >= first.low! - EPS);
-  if (overlaps || first.unconfirmed.length > 0) return done("unsettled", first, second);
+  // Someone who hasn't said how likely a failing outcome is may yet find it certain.
+  const gamble = first.outcomes?.some((x) => x.chance === null && x.failed.length > 0);
+  if (overlaps || gamble || first.unconfirmed.length > 0) return done("unsettled", first, second);
   return done("clear", first, second);
 }
 
@@ -172,10 +219,12 @@ export interface Part { factorId: string; name: string; known: boolean; /** Perc
 export function parts(d: Decision, optionId: string): Part[] {
   const get = scoreLookup(d);
   const total = d.factors.reduce((n, f) => n + f.weight, 0);
+  const option = d.options.find((o) => o.id === optionId);
+  if (!option) return [];
   return d.factors.flatMap((f) => {
-    const value = get(optionId, f.id);
-    const size = total ? (100 * f.weight * ((value ?? NEUTRAL) - 1)) / 4 / total : 0;
-    return size > 0 ? [{ factorId: f.id, name: f.name, known: value !== null, size }] : [];
+    const { value, known } = worth(option, f, get(optionId, f.id));
+    const size = total ? (100 * f.weight * (value - 1)) / 4 / total : 0;
+    return size > 0 ? [{ factorId: f.id, name: f.name, known, size }] : [];
   });
 }
 
@@ -185,12 +234,13 @@ export function drivers(d: Decision): Driver[] {
   if (!leader || !runnerUp) return [];
   const get = scoreLookup(d);
   const total = d.factors.reduce((n, f) => n + f.weight, 0);
+  const at = (id: string, f: Factor) => worth(d.options.find((o) => o.id === id)!, f, get(id, f.id)).value;
   return d.factors
     .map((f) => ({
       factorId: f.id,
       factorName: f.name,
       points:
-        (f.weight * ((get(leader.optionId, f.id) ?? NEUTRAL) - (get(runnerUp.optionId, f.id) ?? NEUTRAL))) / total,
+        (f.weight * (at(leader.optionId, f) - at(runnerUp.optionId, f))) / total,
     }))
     .filter((x) => Math.abs(x.points) > EPS)
     .sort((a, b) => Math.abs(b.points) - Math.abs(a.points));

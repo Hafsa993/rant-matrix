@@ -26,6 +26,13 @@ for (const look of looks)
     await page.getByRole("region", { name: "Result" }).waitFor();
     await page.getByRole("button", { name: /^Why: / }).nth(3).click();
     await snap("2-matrix");
+    await page.getByRole("button", { name: "Northwind offer could go different ways" }).click();
+    await page.getByRole("button", { name: "Team depends on how Northwind offer goes" }).click();
+    await page.getByLabel("Northwind offer, Goes well: Team").selectOption("5");
+    await page.getByLabel("Northwind offer, Goes badly: Team").selectOption("1");
+    await snap("2a-ways-open");
+    await page.getByLabel("Chance of Goes well, Northwind offer").fill("70");
+    await snap("2a-ways");
     await page.getByRole("button", { name: /^Ask me/ }).click();
     await page.getByLabel("Your message").fill("I’m allergic");
     await page.keyboard.press("Enter");

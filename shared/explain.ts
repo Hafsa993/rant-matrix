@@ -5,8 +5,14 @@ export const scoreWord = (v: number | null) => (v === null ? "unknown" : SCORE_W
 
 const list = (names: string[]) => new Intl.ListFormat("en", { type: "conjunction" }).format(names);
 
-/** The headline and the sentence under it. */
+/** The headline and the sentences under it, with a warning when the leader could still fail a must-have. */
 export function verdict(r: Ranking): { headline: string; detail: string } {
+  const { headline, detail } = basic(r);
+  const risks = r.leader?.outcomes?.filter((x) => x.failed.length) ?? [];
+  return { headline, detail: [detail, ...risks.map((x) => `But if “${x.name}” happens${x.chance === null ? "" : ` (${x.chance}% likely)`}, it fails a must-have: ${list(x.failed)}.`)].join(" ") };
+}
+
+function basic(r: Ranking): { headline: string; detail: string } {
   const a = r.leader?.name ?? "";
   const b = r.runnerUp?.name ?? "";
   switch (r.status) {
@@ -34,7 +40,9 @@ export function verdict(r: Ranking): { headline: string; detail: string } {
         headline: `${a} leads, but it isn’t settled`,
         detail: r.leader!.unconfirmed.length
           ? `You haven’t said whether ${a} meets a must-have: ${list(r.leader!.unconfirmed)}.`
-          : "Filling in the unknowns could change the winner.",
+          : r.ranked.some((x) => !x.failed.length && x.outcomes?.some((o) => o.chance === null))
+            ? "You haven’t said how likely each outcome is, and that could change the winner."
+            : "Filling in the unknowns could change the winner.",
       };
     case "clear":
       return { headline: `${a} comes out ahead`, detail: `It leads ${b} by ${r.gap!.toFixed(1)} points out of 5.` };

@@ -29,9 +29,18 @@ describe("trial grading", () => {
     const g = grade(gold, { kind: "no-decision", sentences: [] });
     expect([g.kind, g.options.hit, g.scores.hit]).toEqual([false, 1, 0]); // the 1 is "Mazda is absent"
   });
-  it("has 20 rants with unique ids", () => {
-    expect(rants).toHaveLength(20);
-    expect(new Set(rants.map((r) => r.id)).size).toBe(20);
+  it("checks which options could go several ways, and marks extra ones", () => {
+    const got = named();
+    if (got.kind !== "decision") throw new Error();
+    got.decision.options[0]!.outcomes = ["a", "b"].map((id) => ({ id, name: id, chance: null, scores: {}, origin: "ai", evidence: [] }));
+    const name = new RegExp(got.decision.options[0]!.name);
+    expect(grade({ ...gold, ways: [name] }, got).ways).toEqual({ hit: 1, total: 1 });
+    expect(grade(gold, got).ways).toEqual({ hit: 0, total: 1 });
+    expect(grade({ ...gold, ways: [name] }, named()).ways).toEqual({ hit: 0, total: 1 });
+  });
+  it("has 23 rants with unique ids", () => {
+    expect(rants).toHaveLength(23);
+    expect(new Set(rants.map((r) => r.id)).size).toBe(23);
     for (const r of rants) if (!r.kind) expect(r.options!.length).toBeGreaterThanOrEqual(2);
   });
 });

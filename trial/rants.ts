@@ -10,6 +10,8 @@ export interface Gold {
   heavier?: [RegExp, RegExp][];
   /** How an option should do on a factor. */
   scores?: [RegExp, RegExp, Expect][];
+  /** Options that could turn out in different ways. Any other split counts as wrong. */
+  ways?: RegExp[];
   /** Things that must not show up as options. */
   notOptions?: RegExp[];
 }
@@ -122,6 +124,20 @@ export const rants: Gold[] = [
     factors: [/relax|enjoy|stress|fun/i, /career|job|profession/i, /schedule|friday|friend|social|time|day/i],
     scores: [[/potter/i, /relax|enjoy|stress|fun/i, "good"], [/cod/i, /career|job|profession/i, "good"], [/cod/i, /schedule|friday|friend|social|time|day/i, "bad"]],
   },
+  {
+    id: "ways-startup",
+    rant: "So the choice is staying at the council or joining Priya's startup. The council is dull but the pay is steady and it always will be. The startup has funding for a year, and then either they raise more money and I'd have shares worth something, or it folds and I'm out of work with a mortgage. The work itself would be so much more interesting though.",
+    options: [/council|stay/i, /startup|priya/i],
+    factors: [/pay|money|income|financ|security|stability/i, /interest|dull|work|enjoy/i],
+    ways: [/startup|priya/i],
+  },
+  {
+    id: "ways-visa",
+    rant: "Do I apply for the course in Toronto or do the one here in Leeds. Toronto is the better course by miles and my cousin is there. But I need a study permit, and if it gets refused I lose the deposit and a whole year. Leeds is fine, not exciting, but I can start in September no matter what.",
+    options: [/toronto/i, /leeds/i],
+    factors: [/course|quality|education/i],
+    ways: [/toronto/i],
+  },
   // Written after the instructions were tuned on the rants above, as a fresh check.
   {
     id: "fresh-internet",
@@ -157,5 +173,12 @@ export const rants: Gold[] = [
     id: "fresh-venting-choices",
     kind: "no-decision",
     rant: "My flatmate chose the loudest blender in the world. Every morning at six. I told her about it and she laughed. Honestly I'm not going to do anything about it, I just find it funny how angry I get. Anyway, long week.",
+  },
+  {
+    id: "fresh-ways-house",
+    rant: "We could fix up the old roof ourselves this summer or pay the roofer. The roofer is four grand but it's done and guaranteed. If we do it ourselves it's maybe eight hundred, and if it goes right we're laughing, but if we get it wrong the rain comes in and we pay the roofer anyway on top of the damage. Dan wants to do it himself. I'm just worried about it hanging over us all summer.",
+    options: [/ourselves|diy|self|fix/i, /roofer|pay|hire|professional/i],
+    factors: [/cost|price|money/i],
+    ways: [/ourselves|diy|self|fix/i],
   },
 ];

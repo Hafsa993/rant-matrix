@@ -1,15 +1,17 @@
 import { useMemo, useRef, useState } from "react";
 import type { Edit } from "../../shared/edits.ts";
-import { SCORE_WORDS, tippingText, verdict } from "../../shared/explain.ts";
-import { gutText } from "../../shared/insight.ts";
+import { tippingText, verdict } from "../../shared/explain.ts";
+import { chanceText, chanceTippingPoints, gutText } from "../../shared/insight.ts";
+import { isSplit, outcomesOf } from "../../shared/outcomes.ts";
 import { drivers, parts, rank, tippingPoints, type Part, type RankedOption } from "../../shared/scoring.ts";
-import type { Decision, Origin, ScoreValue } from "../../shared/types.ts";
+import type { Decision, Origin } from "../../shared/types.ts";
 import { Chat, RECOMMEND, type ChatControls } from "./Chat.tsx";
 import { EditableText } from "./EditableText.tsx";
 import { Insights } from "./Insights.tsx";
+import { Outcomes, ScoreSelect, SplitScores, WaysButton } from "./Outcomes.tsx";
 import { Tradeoffs } from "./Tradeoffs.tsx";
 
-interface Source { label: string; evidence: number[]; origin: Origin }
+export interface Source { label: string; evidence: number[]; origin: Origin }
 interface Props { decision: Decision; onEdit: (e: Edit) => void; chat?: ChatControls }
 
 export function Matrix({ decision: d, onEdit, chat }: Props) {
@@ -18,6 +20,7 @@ export function Matrix({ decision: d, onEdit, chat }: Props) {
   const asked = useRef<Element | null>(null);
   const ranking = useMemo(() => rank(d), [d]);
   const tips = useMemo(() => tippingPoints(d), [d]);
+  const chanceTips = useMemo(() => chanceTippingPoints(d), [d]);
   const why = useMemo(() => drivers(d), [d]);
   const { headline, detail } = verdict(ranking);
   const gut = useMemo(() => gutText(d), [d]);
@@ -66,6 +69,7 @@ export function Matrix({ decision: d, onEdit, chat }: Props) {
                         <Why item={{ label: o.name, ...o }} onShow={show} />
                         <button className="quiet on-row" aria-label={`Remove option ${o.name}`} onClick={() => onEdit({ type: "remove-option", id: o.id })}>Remove</button>
                       </span>
+                      <WaysButton option={o} onEdit={onEdit} />
                     </th>
                   ))}
                 </tr>
@@ -98,17 +102,15 @@ export function Matrix({ decision: d, onEdit, chat }: Props) {
                     {d.options.map((o) => {
                       const s = d.scores.find((x) => x.optionId === o.id && x.factorId === f.id);
                       const v = s?.value ?? null;
+                      const ways = outcomesOf(o);
+                      if (isSplit(o, f.id)) return <td key={o.id} className="split px-1 py-1 md:py-4" data-option={o.name}><SplitScores option={o} factor={f} shared={v} onEdit={onEdit} /></td>;
                       return (
                         <td key={o.id} className="px-1 py-1 md:py-4" data-option={o.name}>
-                          <select
-                            className="score h-11 w-full cursor-pointer rounded-[2px] px-3 md:h-14" data-v={v ?? "?"}
-                            aria-label={`${o.name}: ${f.name}`} value={v ?? ""}
-                            onChange={(e) => onEdit({ type: "score", optionId: o.id, factorId: f.id, value: e.target.value ? (Number(e.target.value) as ScoreValue) : null })}
-                          >
-                            <option value="">Unknown</option>
-                            {SCORE_WORDS.map((w, i) => <option key={w} value={i + 1}>{i + 1}, {w}</option>)}
-                          </select>
-                          {s && v !== null && <span className="md:mt-1 md:block"><Why item={{ label: `${o.name}, ${f.name}`, ...s }} onShow={show} /></span>}
+                          <ScoreSelect label={`${o.name}: ${f.name}`} value={v} onPick={(value) => onEdit({ type: "score", optionId: o.id, factorId: f.id, value })} />
+                          <span className="flex flex-col items-start md:mt-1 md:flex-row md:gap-3">
+                            {s && v !== null && <Why item={{ label: `${o.name}, ${f.name}`, ...s }} onShow={show} />}
+                            {ways.length > 0 && <button className="quiet" aria-label={`${f.name} depends on how ${o.name} goes`} onClick={() => onEdit({ type: "outcome-score", optionId: o.id, outcomeId: ways[0]!.id, factorId: f.id, value: v })}>depends</button>}
+                          </span>
                         </td>
                       );
                     })}
@@ -121,6 +123,7 @@ export function Matrix({ decision: d, onEdit, chat }: Props) {
             <AddItem label="Add a factor" onAdd={(name) => onEdit({ type: "add-factor", id: crypto.randomUUID(), name })} />
             <AddItem label="Add an option" onAdd={(name) => onEdit({ type: "add-option", id: crypto.randomUUID(), name })} />
           </div>
+          <Outcomes decision={d} ranked={ranking.ranked} onEdit={onEdit} onShow={show} />
         </section>
 
         <section ref={words} className="lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto" aria-label="Your words">
@@ -138,9 +141,10 @@ export function Matrix({ decision: d, onEdit, chat }: Props) {
       <div className="grid items-start gap-x-16 gap-y-10 border-t border-ink pt-8 md:grid-cols-2">
         <section aria-label="What would change it">
           <h2 className="head">What would change it</h2>
-          {tips.length ? (
+          {tips.length + chanceTips.length ? (
             <ul className="mt-3 grid gap-2">
               {tips.map((t) => <li key={t.factorId + t.direction}>{tippingText(t)} <span className="text-soft">(now {t.from})</span></li>)}
+              {chanceTips.map((t) => <li key={t.outcomeId}>{chanceText(t)} <span className="text-soft">({t.now === null ? "you haven’t said" : `now ${t.now}%`})</span></li>)}
             </ul>
           ) : (
             <p className="mt-3 text-soft">{ranking.gap ? "No single slider changes the winner." : "Nothing to show until one option is ahead."}</p>
@@ -176,7 +180,7 @@ function sourceText(s: Source | null) {
   return s.origin === "user" ? `You set “${s.label}” yourself.` : `“${s.label}” is a guess. You didn’t say it directly.`;
 }
 
-function Why({ item, onShow }: { item: Source; onShow: (s: Source) => void }) {
+export function Why({ item, onShow }: { item: Source; onShow: (s: Source) => void }) {
   const guess = item.origin === "ai" && item.evidence.length === 0;
   return (
     <button className="quiet" aria-label={`Why: ${item.label}`} onClick={() => onShow({ label: item.label, evidence: item.evidence, origin: item.origin })}>
@@ -188,10 +192,15 @@ function Why({ item, onShow }: { item: Source; onShow: (s: Source) => void }) {
 function RankRow({ row, made, lead }: { row: RankedOption; made: Part[]; lead: boolean }) {
   const out = row.failed.length > 0;
   const range = row.score !== null && row.high! - row.low! > 0.01;
+  const ways = row.outcomes ?? [];
+  const ends = row.score === null ? [] : ways.map((x) => x.score!);
+  // Nothing else is missing when the range is exactly the outcomes themselves.
+  const luck = ends.length > 0 && Math.abs(row.low! - Math.min(...ends)) < 0.01 && Math.abs(row.high! - Math.max(...ends)) < 0.01;
+  const spot = (score: number) => ((score - 1) / 4) * 100;
   return (
     <li className="grid items-center gap-x-6 gap-y-1 grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[13rem_minmax(0,1fr)_3.5rem]">
       <span className={`font-display text-xl leading-tight ${out ? "text-soft line-through" : lead ? "font-bold" : ""}`}>{row.name}</span>
-      <span className="col-span-full row-start-2 flex h-10 bg-wash md:col-span-1 md:row-start-auto" aria-hidden>
+      <span className="relative col-span-full row-start-2 flex h-10 bg-wash md:col-span-1 md:row-start-auto" aria-hidden>
         {row.score !== null && made.map((p) => (
           <span
             key={p.factorId} title={p.known ? p.name : `${p.name}: unknown, counted as 3`} style={{ width: `${p.size}%` }}
@@ -200,22 +209,28 @@ function RankRow({ row, made, lead }: { row: RankedOption; made: Part[]; lead: b
             {p.known && p.size >= 9 && <span className="hidden truncate px-2 text-sm md:block">{p.name}</span>}
           </span>
         ))}
+        {ends.length > 0 && <span className="absolute bottom-0 h-1.5 border-x-2 border-b-2 border-ink" style={{ left: `${spot(Math.min(...ends))}%`, width: `${spot(Math.max(...ends)) - spot(Math.min(...ends))}%` }} />}
       </span>
       <span className="col-start-2 row-start-1 text-right font-display text-2xl font-semibold tabular-nums md:col-start-auto md:row-start-auto">{row.score === null ? "–" : row.score.toFixed(1)}</span>
+      {ends.length > 0 && (
+        <span className="col-span-full text-sm md:col-start-2 md:col-end-3">
+          {ways.map((x, i) => <span key={x.id}>{i > 0 && ", "}{x.name}: <strong className="font-semibold tabular-nums">{x.score!.toFixed(1)}</strong>{x.chance !== null && <span className="text-soft"> ({x.chance}%)</span>}</span>)}
+        </span>
+      )}
       {(out || range) && (
         <span className="col-span-full text-sm text-soft md:col-start-2 md:col-end-3">
-          {out ? <span className="text-bad">Ruled out: {row.failed.join(", ")}</span> : `Could be ${row.low!.toFixed(1)} to ${row.high!.toFixed(1)} once unknowns are filled in`}
+          {out ? <span className="text-bad">Ruled out: {row.failed.join(", ")}</span> : `Could be ${row.low!.toFixed(1)} to ${row.high!.toFixed(1)}${luck ? ", depending on how it goes" : " once unknowns are filled in"}`}
         </span>
       )}
     </li>
   );
 }
 
-export function AddItem({ label, onAdd }: { label: string; onAdd: (name: string) => void }) {
+export function AddItem({ label, hint, onAdd }: { label: string; hint?: string; onAdd: (name: string) => void }) {
   const [name, setName] = useState("");
   return (
     <form className="flex items-end gap-3" onSubmit={(e) => { e.preventDefault(); if (name.trim()) { onAdd(name); setName(""); } }}>
-      <input className="field" aria-label={label} placeholder={label} value={name} onChange={(e) => setName(e.target.value)} />
+      <input className="field" aria-label={label} placeholder={hint ?? label} value={name} onChange={(e) => setName(e.target.value)} />
       <button className="btn" disabled={!name.trim()}>Add</button>
     </form>
   );

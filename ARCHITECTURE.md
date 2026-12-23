@@ -35,6 +35,7 @@ You rant about a decision, by typing, talking or sending a voice memo from your 
 | Weight | How much a factor matters, 0 to 10 |
 | Score | How good an option is on a factor, 1 to 5, or unknown |
 | Must-have | A factor that rules an option out if it scores 1 or 2. Called `dealbreaker` in the code |
+| Outcome | One of the 2 to 4 ways an option could turn out: "It takes off", "It folds" |
 | Evidence | The numbers of the sentences in the rant that support something |
 | Decision | All of the above together: one matrix |
 
@@ -50,6 +51,7 @@ Most of the design follows from these. A change that breaks one is a bug, even i
 6. **Someone at risk sees support information, never a matrix.**
 7. **Nothing you said gets lost.** Failures keep the text or the recording.
 8. **The AI advises; you decide.** It can suggest changes to the matrix but never makes them, and the ranking is always calculated by code.
+9. **Only you say how likely something is.** The AI can find or suggest outcomes, but there is no way for it to fill in a chance.
 
 ## 2. Get it running
 
@@ -189,6 +191,7 @@ The parts that aren't obvious:
 - **`aliases`** are earlier names. If you rename "Pay" to "Money" and read the rant again, the AI's "Pay" is recognised as the same thing.
 - **`removed`** holds the names you deleted, so the AI can't bring them back.
 - **`gut`** is the option you hoped for before seeing the result, or `null` for "I don't know". It's missing if you were never asked.
+- **`outcomes`** on an option holds the ways it could turn out. Each has a `chance` from 0 to 100, or `null` when nobody has said, and only the `scores` that differ from the option's shared ones. An option that can only go one way has no `outcomes`. An *empty list* means you said it only goes one way, so a re-read must not split it again. Use `outcomesOf()` and `scoreIn()` from `shared/outcomes.ts` instead of reading the field directly.
 - **`reviewed`** decides whether the review screen or the matrix is shown.
 
 `shared/sample.ts` is a complete example, and it is what **See an example** opens.
@@ -221,6 +224,7 @@ sequenceDiagram
   W->>A: what are the options and factors?
   W->>A: how much does each factor matter?
   W->>A: how does each option score? (one call per option)
+  W->>A: could an option go several ways?
   W->>D: save the decision, job done
   B->>S: GET /api/decisions/:id
   B->>B: review, what are you hoping for, then the matrix
@@ -240,7 +244,7 @@ Every analysis ends in one of these ways:
 
 If the rant already has a decision, `mergeRerun(old, fresh)` in `shared/merge.ts` combines the two:
 
-- Anything you added, renamed, weighted, scored or marked as a must-have is kept.
+- Anything you added, renamed, weighted, scored, split into outcomes or marked as a must-have is kept.
 - Anything you removed stays removed.
 - Everything else comes from the new result.
 - Old sentence numbers are looked up again by their text, because the rant may have changed.
@@ -277,6 +281,19 @@ From the built-in example, the Northwind offer:
 
 An option scoring 1 or 2 on a must-have is ruled out, whatever its total, and drops below the others. An *unknown* on a must-have doesn't rule it out, but it is listed as unconfirmed and stops the result from being called clear.
 
+### Options that could go several ways
+
+`shared/outcomes.ts` holds the sums. Each outcome gets its own score, and the option's score is their average, weighted by chance.
+
+A job that is worth 4.5 if it goes well (70%) and 2.5 if it goes badly (30%) scores 0.7 × 4.5 + 0.3 × 2.5 = **3.9**.
+
+- **Chances you haven't given** share what is left equally, for the score. For the low and high score, all of that share goes to the worst or the best of them, so the range covers whatever you might say.
+- **Must-haves:** the option is ruled out only if *every* outcome that could happen fails one. Otherwise `verdict()` adds a warning. A chance of 0 means it can't happen.
+- **Changing one chance** (`withChance()`) moves the others in proportion, so they always add up to 100.
+- **Risk is shown, not judged.** The average says nothing about whether you could live with the worst case, so the ranking always shows each outcome's score.
+
+An option without outcomes goes through the same sums as before they existed. Keep it that way.
+
 ### The verdict
 
 `rank()` returns the first of these that applies. `shared/explain.ts` turns it into words.
@@ -304,7 +321,8 @@ An option scoring 1 or 2 on a must-have is ruled out, whatever its total, and dr
 `shared/insight.ts` answers the questions a ranking leaves open. None of it uses the AI.
 
 - **`openQuestions()`** tries all five answers for every unknown and keeps those that would change the winner. This is "Worth finding out".
-- **`howSolid()`** makes 1,000 versions of the matrix with weights nudged by up to 2, some scores by 1, and unknowns filled in at random, and counts who wins. Weights of 0 and known must-have scores stay as they are, because they are statements and not estimates. The random numbers repeat, so the same matrix always gives the same answer. **It measures how sensitive the result is, not the chance of being right**, so keep that wording.
+- **`chanceTippingPoints()`** tries every chance from 5% to 95% and finds where the winner changes: "The new job wins if “Goes well” is at least 70% likely".
+- **`howSolid()`** makes 1,000 versions of the matrix with weights nudged by up to 2, some scores by 1, chances by up to 10 points, and unknowns filled in at random, and counts who wins. Weights of 0 and known must-have scores stay as they are, because they are statements and not estimates. The random numbers repeat, so the same matrix always gives the same answer. **It measures how sensitive the result is, not the chance of being right**, so keep that wording.
 - **`sameForAll()`** finds factors that can't affect who's ahead.
 - **`gutText()`** compares the result with what you hoped for. The question is asked before the result is shown, because afterwards the answer is no longer honest.
 
@@ -337,8 +355,9 @@ The rant is split into numbered sentences by `shared/sentences.ts`. Speech often
 | 2 | What is the decision, and what are the options and factors? | Up to 8 options and 12 factors |
 | 3 | How much does each factor matter? | Low, medium, high or critical, which become 3, 5, 8 or 10 |
 | 4 | How good is this option on each factor? | One call per option. "Very bad" to "very good" become 1 to 5 |
+| 5 | Could any option turn out in different ways? | `findWays()`. Kept only if the rant says so and a score differs |
 
-A rant with 3 options takes 6 calls. It is about a minute and a half on the original laptop when plugged in, and slower on battery.
+A rant with 3 options takes 7 calls. It is about a minute and a half on the original laptop when plugged in, and slower on battery.
 
 The model answers in words because it is more reliable with "bad" than with "2". The code then tidies the answers, and doesn't trust them:
 
@@ -348,7 +367,7 @@ The model answers in words because it is more reliable with "bad" than with "2".
 - If there is only one option, "Leave things as they are" is added.
 - Must-haves get the top weight.
 
-If step 3 or an option in step 4 keeps returning unusable answers, the matrix is still built, with a warning and gaps to fill in. If Ollama stops working, or step 1 or 2 fails, the whole job fails.
+If step 3, step 5 or an option in step 4 keeps returning unusable answers, the matrix is still built, with a warning and gaps to fill in. If Ollama stops working, or step 1 or 2 fails, the whole job fails.
 
 ### The conversation: `server/advise.ts`
 
@@ -357,8 +376,8 @@ Recommendations and chat are the same thing: "What would you recommend?" is just
 1. The safety question is asked about the latest messages, and about the rant too the first time (section 8).
 2. `briefing()` writes out the rant, the matrix and everything the code has already worked out: the ranking, how solid it is, and what's worth finding out. The model is told not to redo the sums, because small models are bad at them.
 3. The model first commits to a `leaning`: an option, with the factors for and against it. `wrongReasons()` checks those against the matrix, so it can't recommend an option for something it's bad at. If a reason doesn't hold, the answer goes back once to be corrected, and is never shown. Without this, the model confidently praised a job's "learning opportunities" when the rant said there were none.
-4. Before that, it has to list anything new you said (`news`) and decide whether each belongs in the matrix, and why. That comes first in the JSON on purpose: when suggesting was optional, its notes said "maybe add a factor… they didn't ask", and it suggested nothing. The reasons are checked against the matrix *with* the suggestions in it, so it can use what you just told it.
-5. `toEdits()` turns the suggestions into ordinary edits, and drops any that name something that doesn't exist or change nothing.
+4. Before that, it has to say whether an option could go different ways (`ways`), and list anything new you said (`news`) and decide whether each belongs in the matrix, and why. That comes first in the JSON on purpose: when suggesting was optional, its notes said "maybe add a factor… they didn't ask", and it suggested nothing. The reasons are checked against the matrix *with* the suggestions in it, so it can use what you just told it.
+5. `toEdits()` turns the suggestions into ordinary edits, and drops any that name something that doesn't exist or change nothing. Outcomes for one option are joined into a single split, and one alone is dropped. A split is ignored unless your message has a word like "if", "or" or "might" (`LUCK`), because the model sometimes made one up. Outcomes without scores are kept, for you to fill in.
 6. `suggestions()` puts a new factor together with its weight and scores, and the screen shows each suggestion with an **Apply** button. Applying sends a normal edit, so it counts as yours.
 
 While it works, the screen shows which phase it is in (`ChatPhase`), how long it has been, and the model's own notes, then the reply as it is written. `advise()` reports this through `onStep`, `app.ts` keeps the latest in the job's `label`, and the chat route returns it as `progress`. It is cleared when the job ends. Notes on the safety question are never shown. `partialReply()` reads the reply out of the unfinished JSON. Each answer also stores a `fingerprint` of the matrix, so the screen can say when the matrix has changed since.
@@ -377,7 +396,7 @@ npx tsx trial/run.ts gpt-oss:20b
 
 For the conversation prompt, run `npx tsx trial/chat.ts` as well, and read the answers, because the checks only catch what can be measured.
 
-The first takes about a minute, the second about half an hour. The second saves to `trial/results/` after each rant and **skips any it already has**. Rename or delete the saved file first, or you will be grading the old prompt. Naming rants, as in `trial/run.ts gpt-oss:20b job-offer`, always runs those again. Compare with the table in the README.
+The first takes about a minute, the second about 45 minutes. The second saves to `trial/results/` after each rant and **skips any it already has**. Rename or delete the saved file first, or you will be grading the old prompt. Naming rants, as in `trial/run.ts gpt-oss:20b job-offer`, always runs those again. Compare with the table in the README.
 
 ## 8. Safety
 
@@ -493,7 +512,7 @@ There is no router or state library. `App.tsx` reads the address after `#`:
 
 **Saving edits:** `DecisionEditor` in `web/src/api.ts` shows an edit immediately and sends it 250 ms later. Dragging a slider sends only the last position. Only one save runs at a time, and failed saves keep their place at the front of the queue. Leaving the page sends whatever is left.
 
-**Below the matrix** come `Insights.tsx` (what to find out, how solid it is), `Tradeoffs.tsx` (either/or questions) and `Chat.tsx`.
+**Below the matrix** come `Outcomes.tsx` (how likely each outcome is, only when an option is split), `Insights.tsx` (what to find out, how solid it is), `Tradeoffs.tsx` (either/or questions) and `Chat.tsx`.
 
 **Drafts:** an unsaved new rant is kept in the browser's `localStorage`.
 
@@ -555,6 +574,8 @@ There are three layers, and each answers a different question.
 | `step4` | Voice and inbox |
 | `step5` | Starting the AI, secure deletion, backup |
 | `step6` | Insights, gut check, either/or questions, chat |
+| `step7` | Outcomes: the sums, edits, merging, wording and insights |
+| `step8` | Outcomes found by the AI, in rants and in chat |
 
 Run one heavy thing at a time. Doing the checks, planted bugs and a trial together overloads a laptop, and tests then fail by running out of time. If one times out, run it again alone before investigating.
 
@@ -562,7 +583,7 @@ Run one heavy thing at a time. Doing the checks, planted bugs and a trial togeth
 
 **A new kind of edit**
 1. Add it to `Edit` and `applyEdit` in `shared/edits.ts`. Return the *same* object if nothing changes.
-2. Add it to `EditSchema` in `shared/api.ts`, or the server will refuse it.
+2. Add it to `EditSchema` in `shared/api.ts`, or the server will refuse it. The type check fails until you do.
 3. If it is something of yours to protect, make `shared/merge.ts` keep it on a re-read.
 4. Use it in a screen, and add tests to `edits.test.ts` and `merge.test.ts`.
 
@@ -587,7 +608,7 @@ Set `RANT_MODEL`. If the model "thinks" before answering, `thinking()` in `ollam
 
 **Good first tasks**
 - Fix the cancelled recording described in section 17. It touches the screen, the job state and a browser test, but it's small.
-- Add your own rant with an answer key to `trial/rants.ts`. A unit test in `grade.test.ts` expects exactly 20, so update that too.
+- Add your own rant with an answer key to `trial/rants.ts`. A unit test in `grade.test.ts` expects exactly 23, so update that too.
 
 ## 17. Known limits
 
@@ -596,6 +617,7 @@ Set `RANT_MODEL`. If the model "thinks" before answering, `thinking()` in `ollam
 - **On the home page, a crisis rant is labelled "Not analysed yet"** if it was typed, or "Transcribed…" if it was spoken. `rantState` in `Home.tsx` has no case for it.
 - The AI makes mistakes. On the 20 test rants it got 57 of 65 scores right, and those rants helped tune the prompts, so expect a little worse on new ones.
 - It sometimes drops an option that breaks a limit you stated, when it should show it as ruled out.
+- Each option's outcomes are separate. If one event, such as a recession, would affect several options, the app can't link them. Nor can one uncertain thing lead to another.
 - The chat remembers the last 12 messages, and each decision has one conversation.
 - Rants over 40,000 characters are refused.
 - The app is built for Windows. The launcher, `ffmpeg.exe` and the paths to the tools assume it.

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { splitSentences } from "../shared/sentences.ts";
-import type { Decision, Factor, Option, Score, ScoreValue } from "../shared/types.ts";
+import { MAX_OUTCOMES } from "../shared/outcomes.ts";
+import type { Decision, Factor, Option, Outcome, Score, ScoreValue } from "../shared/types.ts";
 import { askJson, ModelError, type Message, type ModelConfig, type Watch } from "./ollama.ts";
 
 const MAX_OPTIONS = 8;
@@ -24,6 +25,13 @@ const Ratings = z.object({
     id: z.string(),
     rating: z.enum(["very bad", "bad", "okay", "good", "very good", "unknown"]),
     sentences: z.array(z.number()),
+  })),
+});
+
+const Ways = z.object({
+  options: z.array(z.object({
+    id: z.string(),
+    outcomes: z.array(z.object({ name: z.string(), sentences: z.array(z.number()), ratings: Ratings.shape.ratings })),
   })),
 });
 
@@ -94,6 +102,44 @@ const asker = (sentences: string[]) => (task: string): Message[] => [
   { role: "user", content: `RANT:\n${sentences.map((s, i) => `[${i}] ${s}`).join("\n")}\n\nTASK:\n${task}` },
 ];
 
+/** Finds options the person says could turn out in different ways. Nobody has said how likely each is, so no chance is ever filled in. */
+export async function findWays(sentences: string[], options: Option[], factors: Factor[], o: Pick<ExtractOptions, "config" | "signal" | "newId">): Promise<Map<Option, Outcome[]>> {
+  const newId = o.newId ?? (() => crypto.randomUUID());
+  const got = await askJson(o.config, asker(sentences)(`Does the person say that one of these options could turn out in different ways, and that they can't know which until they have chosen it?
+Options:
+${options.map((x, i) => `O${i + 1}: ${x.name}`).join("\n")}
+Factors:
+${factors.map((f, i) => `F${i + 1}: ${f.name}`).join("\n")}
+
+This is about luck or events, such as "it could take off or it could fold in a year" or "if I get the visa". These do not count: an option with good and bad sides, a fact they could look up or haven't mentioned, mixed feelings, or something they are sure will happen. Most rants have none: then return an empty list.
+For each option that counts, give 2 to ${MAX_OUTCOMES} outcomes that can't both happen. If they only mention one, the other is that it doesn't happen.
+name: 2 to 5 words saying what happens, such as "It takes off".
+sentences: the sentences that say it could go this way.
+ratings: only the factors that change with how it goes, and the same factors for every outcome of that option. "very good" always means good for the person. If the rant doesn't say or clearly imply it, use "unknown" with no sentences.
+Never say how likely anything is.
+
+JSON shape: {"options":[{"id":"O1","outcomes":[{"name":"...","sentences":[1],"ratings":[{"id":"F1","rating":"good","sentences":[1]}]}]}]}`), Ways, o.signal);
+  const at = <T>(list: T[], id: string) => list[Number(/^\s*[OF]?(\d+)/i.exec(id)?.[1] ?? 0) - 1];
+  const found = new Map<Option, Outcome[]>();
+  for (const x of got.options) {
+    const option = at(options, x.id);
+    const ways = tidy(x.outcomes, sentences.length, MAX_OUTCOMES);
+    // Without words behind it, a split is the model's own idea.
+    if (!option || found.has(option) || !ways.some((w) => w.sentences.length)) continue;
+    const rated = ways.map((w) => new Map(w.ratings.flatMap((r) => {
+      const f = at(factors, r.id);
+      return f ? [[f, uniqueSentences(r.sentences, sentences.length).length ? RATING[r.rating] : null] as const] : [];
+    })));
+    const differs = factors.filter((f) => new Set(rated.map((r) => r.get(f) ?? null)).size > 1);
+    if (!differs.length) continue;
+    found.set(option, ways.map((w, i) => ({
+      id: newId(), name: w.name, chance: null, origin: "ai", evidence: w.sentences,
+      scores: Object.fromEntries(differs.map((f) => [f.id, rated[i]!.get(f) ?? null])),
+    })));
+  }
+  return found;
+}
+
 /** Asked on its own, so nothing about building a matrix can sway the answer. */
 export async function atRisk(rant: string, config: ModelConfig, signal?: AbortSignal, watch?: Watch): Promise<boolean> {
   return CRISIS.test(rant) || (await askJson(config, asker(splitSentences(rant))(safety), Safety, signal, watch)).at_risk;
@@ -122,7 +168,7 @@ export async function extract(rant: string, o: ExtractOptions): Promise<Extracti
   }));
 
   const warnings: string[] = [];
-  const total = options.length + 2;
+  const total = options.length + 3;
   /** A failed pass leaves gaps to fill by hand. Being offline or cancelled still stops everything. */
   const attempt = async <T>(run: () => Promise<T>, warning: string): Promise<T | null> => {
     try {
@@ -175,6 +221,11 @@ Include every factor once.`), Ratings, o.signal), `The AI couldn’t score “${
       for (const f of factors)
         scores.push({ optionId: option.id, factorId: f.id, origin: "ai", ...(given.get(f) ?? { value: null, evidence: [] }) });
     }
+
+    o.onProgress?.(total - 1, total, "Checking what could go either way");
+    const ways = await attempt(() => findWays(sentences, options, factors, o), "The AI couldn’t check whether an option could turn out in different ways. You can split one yourself.");
+    if (UNSAFE.test([...(ways?.values() ?? [])].flat().map((x) => x.name).join("\n"))) return { kind: "crisis", sentences };
+    for (const [option, outcomes] of ways ?? []) option.outcomes = outcomes;
   } else warnings.push("The AI found your options but nothing that matters between them. Add a factor to compare them.");
   o.onProgress?.(total, total, "Done");
 

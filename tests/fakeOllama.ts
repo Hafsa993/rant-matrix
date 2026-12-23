@@ -14,8 +14,9 @@ export async function fakeOllama(replies: Reply[] | ((call: Call, n: number) => 
     req.on("data", (b) => (body += b));
     req.on("end", () => {
       const call = JSON.parse(body) as Call;
-      // Scripted lists only cover the matrix; the safety question gets a calm answer.
+      // Scripted lists only cover the matrix; the safety question gets a calm answer, and nothing could go two ways.
       if (Array.isArray(replies) && isSafety(call)) return void res.end(JSON.stringify({ message: { content: '{"at_risk":false}' }, done: true }) + "\n");
+      if (Array.isArray(replies) && isWays(call)) return void res.end(JSON.stringify({ message: { content: '{"options":[]}' }, done: true }) + "\n");
       calls.push(call);
       const reply = typeof replies === "function" ? replies(call, calls.length - 1) : replies[calls.length - 1];
       if (typeof reply === "function") return reply(res);
@@ -34,3 +35,5 @@ export async function fakeOllama(replies: Reply[] | ((call: Call, n: number) => 
 }
 
 export const isSafety = (call: Call) => !!call.messages[1]?.content.includes("Safety check.");
+
+export const isWays = (call: Call) => !!call.messages[1]?.content.includes("could turn out in different ways");

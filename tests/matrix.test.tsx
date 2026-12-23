@@ -84,3 +84,74 @@ describe("matrix screen", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Add another option");
   });
 });
+
+describe("options that could go several ways", () => {
+  const row = (name: string) => within(screen.getByRole("list", { name: "Ranking" })).getAllByRole("listitem").find((x) => x.textContent!.startsWith(name))!;
+  const chance = (name: string, value: number) => fireEvent.change(screen.getByLabelText(`Chance of ${name}, O0`), { target: { value } });
+
+  it("splits an option, then one score, and averages by chance", async () => {
+    render(<Live start={make([5, 5], [[4, 3], [4, 4]])} />);
+    expect(screen.queryByLabelText("How it could turn out")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "O0 could go different ways" }));
+    expect(screen.getByText(/These score the same so far/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "F1 depends on how O1 goes" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "F1 depends on how O0 goes" }));
+    await userEvent.selectOptions(screen.getByLabelText("O0, Goes well: F1"), "5");
+    await userEvent.selectOptions(screen.getByLabelText("O0, Goes badly: F1"), "1");
+    expect(screen.queryByText(/These score the same so far/)).toBeNull();
+    expect(row("O0")).toHaveTextContent("Goes well: 4.5, Goes badly: 2.5");
+    expect(row("O0")).toHaveTextContent("Could be 2.5 to 4.5, depending on how it goes");
+    chance("Goes well", 70);
+    expect(screen.getByLabelText("Chance of Goes badly, O0")).toHaveValue("30");
+    expect(row("O0")).toHaveTextContent("Goes well: 4.5 (70%), Goes badly: 2.5 (30%)");
+    expect(row("O0")).toHaveTextContent("3.9");
+    expect(row("O0")).not.toHaveTextContent("Could be");
+  });
+  it("can take it all back", async () => {
+    render(<Live start={make([5, 5], [[4, 3], [4, 4]])} />);
+    await userEvent.click(screen.getByRole("button", { name: "O0 could go different ways" }));
+    await userEvent.click(screen.getByRole("button", { name: "F1 depends on how O0 goes" }));
+    await userEvent.selectOptions(screen.getByLabelText("O0, Goes well: F1"), "5");
+    await userEvent.click(screen.getByRole("button", { name: "F1 is the same however O0 goes" }));
+    expect(screen.getByLabelText("O0: F1")).toHaveValue("3");
+    chance("Goes well", 70);
+    await userEvent.click(screen.getByRole("button", { name: "I don’t know how likely, O0" }));
+    expect(screen.getByLabelText("Chance of Goes well, O0")).toHaveAttribute("aria-valuetext", "not said");
+    await userEvent.click(screen.getByRole("button", { name: "Remove outcome Goes badly" }));
+    expect(screen.queryByLabelText("How it could turn out")).toBeNull();
+  });
+  it("counts a tap on the untouched slider as an answer", async () => {
+    render(<Live start={make([5], [[4], [4]])} />);
+    await userEvent.click(screen.getByRole("button", { name: "O0 could go different ways" }));
+    fireEvent.pointerUp(screen.getByLabelText("Chance of Goes well, O0"));
+    expect(screen.getByLabelText("Chance of Goes well, O0")).toHaveAttribute("aria-valuetext", "50%");
+    expect(screen.getByLabelText("Chance of Goes badly, O0")).toHaveAttribute("aria-valuetext", "50%");
+  });
+  it("adds up to four ways, and warns when one fails a must-have", async () => {
+    render(<Live start={make([5], [[4], [4]], [0])} />);
+    await userEvent.click(screen.getByRole("button", { name: "O0 could go different ways" }));
+    await userEvent.type(screen.getByLabelText("Another way O0 could go"), "Never starts{Enter}");
+    await userEvent.type(screen.getByLabelText("Another way O0 could go"), "Moves abroad{Enter}");
+    expect(screen.queryByLabelText("Another way O0 could go")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "F0 depends on how O0 goes" }));
+    await userEvent.selectOptions(screen.getByLabelText("O0, Goes well: F0"), "5");
+    await userEvent.selectOptions(screen.getByLabelText("O0, Never starts: F0"), "1");
+    expect(within(screen.getByRole("group", { name: "O0, outcomes" })).getByText("fails F0")).toBeVisible();
+    expect(screen.queryByText(/Ruled out/)).toBeNull();
+  });
+  it("asks how likely when that decides it, and takes the answer", async () => {
+    render(<Live start={make([6, 4], [[3, 3], [3, 4]])} />);
+    await userEvent.click(screen.getByRole("button", { name: "O0 could go different ways" }));
+    await userEvent.click(screen.getByRole("button", { name: "F0 depends on how O0 goes" }));
+    await userEvent.selectOptions(screen.getByLabelText("O0, Goes well: F0"), "5");
+    await userEvent.selectOptions(screen.getByLabelText("O0, Goes badly: F0"), "Unknown");
+    const box = within(screen.getByRole("region", { name: "Worth finding out" }));
+    await userEvent.selectOptions(box.getByLabelText("Answer: O0, Goes badly, F0"), "1");
+    expect(screen.getByLabelText("O0, Goes badly: F0")).toHaveValue("1");
+    expect(box.getByText("O0 wins if “Goes well” is at least 70% likely.")).toBeVisible();
+    await userEvent.selectOptions(box.getByLabelText("Answer: how likely is Goes well, O0"), "80");
+    expect(screen.getByLabelText("Chance of Goes well, O0")).toHaveValue("80");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("O0");
+    expect(within(screen.getByRole("region", { name: "What would change it" })).getByText(/at least 70% likely/)).toHaveTextContent("now 80%");
+  });
+});

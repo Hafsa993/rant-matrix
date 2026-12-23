@@ -26,11 +26,17 @@ export function mergeRerun(old: Decision, fresh: Decision): Decision {
     return [...out, ...left];
   }
   const yourScore = (s: Score) => s.origin === "user";
+  /** You changed how it could turn out, or said it can only go one way. */
+  const yourSplit = (o: Option) => !!o.outcomes && (!o.outcomes.length || o.outcomes.some((x) => x.origin === "user"));
 
   const options = combine<Option>(
     old.options, fresh.options,
-    (o, n) => ({ ...o, evidence: n?.evidence ?? remap(o.evidence) }),
-    (o) => o.origin === "user" || old.scores.some((s) => yourScore(s) && s.optionId === o.id),
+    (o, n) => {
+      const { outcomes: before, ...rest } = o;
+      const kept = yourSplit(o) || !n ? before?.map((x) => ({ ...x, evidence: remap(x.evidence) })) : n.outcomes;
+      return { ...rest, evidence: n?.evidence ?? remap(o.evidence), ...(kept && { outcomes: kept }) };
+    },
+    (o) => o.origin === "user" || yourSplit(o) || old.scores.some((s) => yourScore(s) && s.optionId === o.id),
   );
   const factors = combine<Factor>(
     old.factors, fresh.factors,
@@ -55,13 +61,26 @@ export function mergeRerun(old: Decision, fresh: Decision): Decision {
   for (const s of old.scores) if (yourScore(s)) put({ ...s, evidence: remap(s.evidence) });
   const has = (xs: { id: string }[], id: string) => xs.some((x) => x.id === id);
 
+  // Outcomes follow their factors to the ids you already have. A score you set for the whole option beats a new split.
+  const set = new Set(old.scores.filter(yourScore).map((s) => `${s.optionId}|${s.factorId}`));
+  const moved = options.map((o): Option => {
+    if (!o.outcomes?.length) return o;
+    const mine = yourSplit(o);
+    return { ...o, outcomes: o.outcomes.map((x) => ({
+      ...x,
+      scores: Object.fromEntries(Object.entries(x.scores)
+        .map(([id, v]) => [idMap.get(id) ?? id, v] as const)
+        .filter(([id]) => has(factors, id) && (mine || !set.has(`${o.id}|${id}`)))),
+    })) };
+  });
+
   const kept = old.gut && !has(options, old.gut) ? withoutGut(old, old.gut) : old;
   return {
     ...kept,
     sentences: fresh.sentences,
     warnings: fresh.warnings,
     reviewed: false,
-    options,
+    options: moved,
     factors,
     scores: [...cells.values()].filter((s) => has(options, s.optionId) && has(factors, s.factorId)),
   };

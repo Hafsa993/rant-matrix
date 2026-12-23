@@ -31,7 +31,7 @@ for (const gold of wanted) {
   console.log(`${gold.id.padEnd(18)} ${row.seconds.toFixed(0).padStart(4)}s  ${row.error ?? g!.notes.join(" | ") ?? ""}`);
   const add = (k: string, hit: number, total: number) => { const t = (sum[k] ??= [0, 0]); t[0] += hit; t[1] += total; };
   add("outcome", g?.kind ? 1 : 0, 1);
-  if (g) for (const k of ["options", "factors", "musts", "heavier", "scores"] as const) add(k, g[k].hit, g[k].total);
+  if (g) for (const k of ["options", "factors", "musts", "heavier", "scores", "ways"] as const) add(k, g[k].hit, g[k].total);
 }
 console.log("");
 for (const [k, [a, b]] of Object.entries(sum)) console.log(`${k.padEnd(9)} ${a}/${b}  ${b ? Math.round((100 * a) / b) : 100}%`);

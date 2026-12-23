@@ -2,12 +2,12 @@ import type { Extraction } from "../server/extract.ts";
 import type { Gold } from "./rants.ts";
 
 export interface Tally { hit: number; total: number }
-export interface Grade { kind: boolean; options: Tally; factors: Tally; musts: Tally; heavier: Tally; scores: Tally; notes: string[] }
+export interface Grade { kind: boolean; options: Tally; factors: Tally; musts: Tally; heavier: Tally; scores: Tally; ways: Tally; notes: string[] }
 
 /** Compares one result with its answer key. Missing items count against every check that needs them. */
 export function grade(gold: Gold, got: Extraction): Grade {
   const zero = () => ({ hit: 0, total: 0 });
-  const g: Grade = { kind: got.kind === (gold.kind ?? "decision"), options: zero(), factors: zero(), musts: zero(), heavier: zero(), scores: zero(), notes: [] };
+  const g: Grade = { kind: got.kind === (gold.kind ?? "decision"), options: zero(), factors: zero(), musts: zero(), heavier: zero(), scores: zero(), ways: zero(), notes: [] };
   if (!g.kind) g.notes.push(`kind: got ${got.kind}`);
   const d = got.kind === "decision" ? got.decision : { options: [], factors: [], scores: [] };
   const mark = (t: Tally, ok: boolean, note: string) => { t.total++; if (ok) t.hit++; else g.notes.push(note); };
@@ -36,5 +36,7 @@ export function grade(gold: Gold, got: Extraction): Grade {
     const ok = !!opt && vals.some((v) => (want === "unknown" ? v === null : v !== null && (want === "good" ? v >= 4 : v <= 2)));
     mark(g.scores, ok, `${opt?.name ?? o.source} / ${f.source.slice(0, 14)}: wanted ${want}, got ${vals.join(",") || "no such factor"}`);
   }
+  for (const re of gold.ways ?? []) mark(g.ways, d.options.some((o) => re.test(o.name) && o.outcomes?.length), `should go several ways: ${re.source}`);
+  for (const o of d.options) if (o.outcomes?.length && !gold.ways?.some((re) => re.test(o.name))) mark(g.ways, false, `wrongly goes several ways: ${o.name}`);
   return g;
 }

@@ -1,8 +1,8 @@
 import * as fc from "fast-check";
 import { afterEach, describe, expect, it } from "vitest";
-import { extract, tidy } from "../server/extract.ts";
+import { extract, findWays, tidy } from "../server/extract.ts";
 import { rank } from "../shared/scoring.ts";
-import { fakeOllama, isSafety } from "./fakeOllama.ts";
+import { fakeOllama, isSafety, isWays } from "./fakeOllama.ts";
 
 const RANT = "Take the job or stay? The pay is great there. The commute is awful. I need insurance, no question.";
 const items = {
@@ -39,8 +39,8 @@ describe("extraction", () => {
     expect(d.scores[0]!.evidence).toEqual([1]);
     expect(d.scores).toHaveLength(d.options.length * d.factors.length);
     expect(fake.calls).toHaveLength(4);
-    expect(seen.at(-1)).toBe("4/4 Done");
-    expect(seen).toHaveLength(5);
+    expect(seen.at(-1)).toBe("5/5 Done");
+    expect(seen).toHaveLength(6);
   });
   it("sends numbered sentences and names only the option being scored", async () => {
     await run([items, weights, good, none]);
@@ -156,4 +156,47 @@ describe("whatever the model says", () => {
       } finally { await f.close(); }
     }), { numRuns: 150 });
   }, 30_000);
+});
+
+describe("options that could go several ways", () => {
+  const way = (name: string, sentences: number[], ratings: [string, string, number[]?][]) => ({ name, sentences, ratings: ratings.map(([id, rating, from = [1]]) => ({ id, rating, sentences: from })) });
+  const replies = (ways: object | string): Parameters<typeof fakeOllama>[0] => (call) =>
+    isSafety(call) ? { at_risk: false } : isWays(call) ? ways : call.messages[1]!.content.includes("Find the decision") ? items : call.messages[1]!.content.includes("How much does each") ? weights : call.messages[1]!.content.includes('only this option: "Take job"') ? good : none;
+  const outs = async (ways: object | string) => (await decision(replies(ways))).decision.options.map((o) => o.outcomes);
+
+  it("keeps only the scores that differ, with their source, and never a chance", async () => {
+    const [job, stay] = await outs({ options: [{ id: "O1", chance: 80, outcomes: [{ ...way("It takes off", [1], [["F1", "very good"], ["F2", "bad"]]), chance: 80 }, way("It folds", [2, 99], [["F1", "very bad"], ["F2", "bad"]])] }] });
+    expect(job).toMatchObject([{ name: "It takes off", chance: null, origin: "ai", evidence: [1], scores: { id2: 5 } }, { name: "It folds", chance: null, origin: "ai", evidence: [2], scores: { id2: 1 } }]);
+    expect(Object.keys(job![0]!.scores)).toEqual(["id2"]);
+    expect(stay).toBeUndefined();
+  });
+  it("leaves a rating without a source, or left out, unknown", async () => {
+    const [job] = await outs({ options: [{ id: "O1", outcomes: [way("A", [1], [["F1", "good"], ["F2", "good"]]), way("B", [1], [["F1", "bad", []]])] }] });
+    expect(job!.map((x) => x.scores)).toEqual([{ id2: 4, id3: 4 }, { id2: null, id3: null }]);
+  });
+  it("ignores splits that say nothing: one way, no source, no difference, no such option, twice the same", async () => {
+    const two = [way("A", [1], [["F1", "good"]]), way("B", [1], [["F1", "bad"]])];
+    for (const x of [
+      { id: "O1", outcomes: [two[0]] },
+      { id: "O1", outcomes: [two[0], { ...two[1], name: "a " }] },
+      { id: "O1", outcomes: two.map((w) => ({ ...w, sentences: [] })) },
+      { id: "O1", outcomes: [two[0], { ...two[0], name: "B" }] },
+      { id: "O7", outcomes: two },
+    ]) { expect(await outs({ options: [x] })).toEqual([undefined, undefined]); await fake.close(); }
+    const [job] = await outs({ options: [{ id: "O1", outcomes: two }, { id: "O1", outcomes: two.map((w) => ({ ...w, name: `${w.name}2` })) }] });
+    expect(job!.map((x) => x.name)).toEqual(["A", "B"]);
+  });
+  it("still gives the matrix when this fails, and says so", async () => {
+    const { decision: d } = await decision(replies("nonsense"));
+    expect(d.warnings).toEqual([expect.stringContaining("different ways")]);
+    expect(d.scores[0]!.value).toBe(5);
+  });
+  it("shows support, not a matrix, when an outcome is about self-harm", async () => {
+    expect((await run(replies({ options: [{ id: "O1", outcomes: [way("I hurt myself", [1], [["F1", "bad"]]), way("B", [1], [["F1", "good"]])] }] }))).kind).toBe("crisis");
+  });
+  it("tells the model never to say how likely", async () => {
+    fake = await fakeOllama(() => ({ options: [] }));
+    await findWays(["One."], [], [], { config: fake.config });
+    expect(fake.calls[0]!.messages[1]!.content).toContain("Never say how likely");
+  });
 });

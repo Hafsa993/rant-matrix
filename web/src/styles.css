@@ -61,8 +61,9 @@ mark { background: var(--mark); color: var(--on-mark); padding: .1em .15em; box-
 @media (max-width: 47.99rem) {
   .grid-table, .grid-table :is(thead, tbody, tr, th, td) { display: block; width: auto; }
   .grid-table :is(th, td) { padding-inline: 0; }
-  .grid-table td { display: grid; grid-template-columns: minmax(0, 1fr) 8.75rem 3rem; align-items: center; gap: .6rem; }
+  .grid-table td { display: grid; grid-template-columns: minmax(0, 1fr) 8.75rem 3.75rem; align-items: center; gap: .6rem; }
   .grid-table td::before { content: attr(data-option); }
+  .grid-table td.split { display: block; padding-block: .6rem; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .grow-bar { transition: width .18s ease-out; }

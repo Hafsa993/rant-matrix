@@ -89,6 +89,16 @@ describe("answers", () => {
     expect(r.changes).toMatchObject([{ type: "add-factor", name: "Family" }, { type: "add-factor", name: "Fun" }]);
     expect(r.text).toBe("ok\n\nWorth adding “Family”: It matters.\n\nWorth adding “Fun”: It matters.");
   });
+  it("doesn’t add something new that counts for nothing", async () => {
+    const r = await say({ reply: "ok", changes: [], news: [{ factor: "Internet", belongs: "new", weight: "0", why: "It’s the same for both." }] });
+    expect(r).toMatchObject({ text: "ok\n\nNot worth adding “Internet”: It’s the same for both.", changes: [] });
+  });
+  it("doesn’t add something new that is the same for every option", async () => {
+    const on = (values: string[]) => ({ reply: "ok", news: [{ factor: "Internet", belongs: "new", weight: "4", why: "Same provider." }], changes: [{ kind: "add_factor", option: "", factor: "Internet", value: "4" }, ...values.map((value, i) => ({ kind: "score", option: `O${i + 1}`, factor: "internet", value }))] });
+    expect(await say(on(["good", "good", "good"]))).toMatchObject({ text: "ok\n\nNot worth adding “Internet”: Same provider.", changes: [] });
+    await fake.close();
+    for (const values of [["good", "good"], ["good", "good", "bad"]]) { expect((await say(on(values))).changes.map((e) => e.type)).toContain("add-factor"); await fake.close(); }
+  });
   it("won’t count the same thing twice", async () => {
     expect(["Team quality", "the  TEAM", "Teamwork", "Insurance"].map((n) => covers(d, n))).toEqual(["Team", "Team", undefined, undefined]);
     const seen: string[] = [];
@@ -302,5 +312,110 @@ describe("chat through the app", () => {
     b.addMessage(r, { role: "user", text: "hi", crisis: false, changes: [], basis: "" });
     expect([b.rant(r)!.text, b.chat(r).messages.length]).toEqual(["kept", 1]);
     b.close();
+  });
+});
+
+describe("options that could go several ways", () => {
+  const ids = (p = "n") => { let n = 0; return () => `${p}${n++}`; };
+  const c = (kind: string, option: string, outcome: string, factor = "", value = "") => ({ kind, option, outcome, factor, value }) as Parameters<typeof toEdits>[1][number];
+  const pair = [c("add_outcome", "O2", "They hire more people"), c("add_outcome", "Stay put", "They cut the team")];
+  const split = toEdits(d, pair, ids()).reduce(applyEdit, d);
+
+  it("turns two ways into one split, with scores inside it", () => {
+    const edits = toEdits(d, [c("score", "O2", "they cut the team", "Team", "very bad"), ...pair], ids());
+    expect(edits).toEqual([
+      { type: "split-option", id: "o2", outcomes: [{ id: "n0", name: "They hire more people" }, { id: "n1", name: "They cut the team" }] },
+      { type: "outcome-score", optionId: "o2", outcomeId: "n1", factorId: "f3", value: 1 },
+    ]);
+    const [s, ...rest] = suggestions(d, edits);
+    expect(rest).toEqual([]);
+    expect(s).toMatchObject({ text: "Stay put could go 2 ways: They hire more people, They cut the team", detail: "They cut the team, Team: very bad", done: false, ready: true });
+    const after = edits.reduce(applyEdit, d);
+    expect(after.options[1]!.outcomes!.map((x) => x.chance)).toEqual([null, null]);
+    expect(suggestions(after, edits)[0]!.done).toBe(true);
+  });
+  it("needs two ways, but can add a third to an option already split", () => {
+    expect(toEdits(d, [pair[0]!], ids())).toEqual([]);
+    expect(toEdits(d, [c("add_outcome", "O2", "Same"), c("add_outcome", "O2", "same")], ids())).toEqual([]);
+    const third = toEdits(split, [c("add_outcome", "O2", "New boss"), pair[0]!], ids("m"));
+    expect(third).toEqual([{ type: "add-outcome", optionId: "o2", id: "m0", name: "New boss" }]);
+    expect(suggestions(split, third)[0]!.text).toBe("Another way Stay put could go: New boss");
+    const many = toEdits(d, ["a", "b", "c", "d", "e"].map((x) => c("add_outcome", "O2", x)), ids());
+    expect(many).toMatchObject([{ outcomes: [{ name: "a" }, { name: "b" }, { name: "c" }, { name: "d" }] }]);
+  });
+  it("keeps the ways of two options apart", () => {
+    const edits = toEdits(d, [...pair, c("add_outcome", "O3", "Clients come"), c("add_outcome", "O3", "No clients")], ids());
+    expect(edits.map((e) => e.type === "split-option" && e.outcomes.map((x) => x.name))).toEqual([["They hire more people", "They cut the team"], ["Clients come", "No clients"]]);
+  });
+  it("can split an option it has just added", () => {
+    expect(toEdits(d, [c("add_outcome", "Move", "A"), c("add_outcome", "Move", "B"), c("add_option", "Move", "")], ids()).map((e) => e.type)).toEqual(["add-option", "split-option"]);
+  });
+  it("drops a score for a way that doesn’t exist, and never takes a chance from the AI", async () => {
+    expect(toEdits(d, [c("score", "O2", "They cut the team", "Team", "bad")])).toEqual([]);
+    await expect(say({ reply: "ok", changes: [c("chance", "O2", "They cut the team", "", "70")] })).rejects.toThrow();
+  });
+  it("no longer offers a split once you have made your own", () => {
+    const mine = applyEdit(d, { type: "split-option", id: "o2", outcomes: [{ id: "a", name: "Mine" }, { id: "b", name: "Other" }] });
+    expect(suggestions(mine, toEdits(d, pair, ids()))).toEqual([]);
+  });
+  it("keeps scores apart per outcome", () => {
+    const edits = toEdits(split, [c("score", "O2", "They hire more people", "Team", "okay"), c("score", "O2", "They cut the team", "Team", "bad")]);
+    expect(edits).toHaveLength(2);
+    expect(suggestions(split, edits).map((s) => s.text)).toEqual(["Stay put, They hire more people, Team: very good to okay", "Stay put, They cut the team, Team: very good to bad"]);
+    expect(suggestions(edits.reduce(applyEdit, split), edits)).toMatchObject([{ done: true, text: "Stay put, They hire more people, Team: okay" }, { done: true }]);
+  });
+  it("tells the model about each way, and what chance would change the winner", () => {
+    const risky = applyEdit(applyEdit(split, { type: "outcome-score", optionId: "o2", outcomeId: "n1", factorId: "f3", value: 1 }), { type: "outcome-score", optionId: "o2", outcomeId: "n1", factorId: "f5", value: 1 });
+    const b = briefing(risky);
+    expect(b).toContain("on average");
+    expect(b).toContain("if \"They hire more people\" (they haven't said how likely");
+    expect(b).toContain("fails: Health insurance): Team very bad, Health insurance very bad");
+    expect(b.split("\nStay put (")[1]!.split("\n  if ")[0]).not.toMatch(/Team|Health/);
+    expect(briefing(applyEdit(risky, { type: "chance", optionId: "o2", outcomeId: "n0", chance: 70 }))).toContain("(70% likely, they say");
+    expect(briefing(d)).not.toContain("on average");
+    expect(briefing(split)).toContain("nothing different yet");
+  });
+  it("accepts a reason that holds in one of the ways", () => {
+    const risky = applyEdit(split, { type: "outcome-score", optionId: "o2", outcomeId: "n1", factorId: "f3", value: 1 });
+    expect(wrongReasons(risky, { option: "Stay put", reasons_for: ["Team"], reasons_against: ["Team"] })).toEqual([]);
+    expect(wrongReasons(split, { option: "Stay put", reasons_for: ["Team"], reasons_against: ["Team"] })).toHaveLength(1);
+  });
+  const maybe = [msg("user", "It could get a new boss, or stay the same.")];
+  const ways = (a: [string, string][], b: [string, string][]) => [{ option: "Stay put", outcomes: [a, b].map((x, i) => ({ name: ["New boss", "No change"][i], scores: x.map(([factor, value]) => ({ factor, value })) })) }];
+  it("ignores ways nobody mentioned", async () => {
+    const w = ways([["Team", "bad"]], [["Team", "good"]]);
+    expect((await say({ reply: "ok", ways: w }, [msg("user", "It could go wrong, or not."), msg("user", "What would you recommend?")])).changes).toEqual([]);
+    expect(fake.calls.filter((x) => !isSafety(x))).toHaveLength(1);
+    await fake.close();
+    expect((await say({ reply: "ok", ways: w }, maybe)).changes).toHaveLength(3);
+  });
+  it("keeps ways without scores, for you to fill in, and doesn’t ask again", async () => {
+    const r = await say({ reply: "ok", ways: ways([], [["Income", "bad"]]) }, maybe);
+    expect(r.changes).toMatchObject([{ type: "split-option", id: "o2" }]);
+    expect(r.changes).toHaveLength(1);
+    expect(fake.calls.filter((x) => !isSafety(x))).toHaveLength(1);
+  });
+  it("can score the ways on something new", async () => {
+    const r = await say({ reply: "ok", news: [{ factor: "Mood", belongs: "new", weight: "6", why: "" }], ways: ways([["Mood", "bad"]], [["Mood", "good"]]) }, maybe);
+    expect(fake.calls.filter((x) => !isSafety(x))).toHaveLength(1);
+    expect(r.changes.map((e) => e.type).sort()).toEqual(["add-factor", "outcome-score", "outcome-score", "split-option", "weight"]);
+  });
+  it("reminds the model of the worst way, unless it can’t happen", async () => {
+    const risky = applyEdit(split, { type: "outcome-score", optionId: "o2", outcomeId: "n1", factorId: "f3", value: 1 });
+    for (const [chance, name] of [[50, "They cut the team"], [100, "They hire more people"]] as const) {
+      fake = await fakeOllama((call) => (isSafety(call) ? { at_risk: false } : { leaning: none, reply: "ok" }));
+      await advise(applyEdit(risky, { type: "chance", optionId: "o2", outcomeId: "n0", chance }), [msg("user", "What now?")], { config: fake.config });
+      expect(asked().messages.at(-1)!.content).toContain(`Stay put goes badly if "${name}"`);
+      await fake.close();
+    }
+    await say({ reply: "ok" });
+    expect(asked().messages.at(-1)!.content).not.toContain("goes badly");
+  });
+  it("suggests the ways the model lists", async () => {
+    const r = await say({ reply: "ok", ways: [{ option: "Stay put", outcomes: [{ name: "New boss", scores: [{ factor: "Team", value: "bad" }] }, { name: "No change", scores: [{ factor: "Nonsense", value: "bad" }] }] }] }, maybe);
+    expect(r.changes).toMatchObject([{ type: "split-option", id: "o2", outcomes: [{ name: "New boss" }, { name: "No change" }] }, { type: "outcome-score", factorId: "f3", value: 2 }]);
+  });
+  it("throws away an unsafe outcome", async () => {
+    expect((await say({ reply: "ok", ways: [{ option: "O2", outcomes: [{ name: "I hurt myself", scores: [{ factor: "Team", value: "bad" }] }, { name: "Fine", scores: [] }] }] }, maybe)).crisis).toBe(true);
   });
 });

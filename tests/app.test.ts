@@ -92,6 +92,22 @@ describe("rant to decision", () => {
     for (const [m, u, p] of [["GET", "/rants/x"], ["PUT", "/rants/x", { text: "a" }], ["DELETE", "/rants/x"], ["POST", "/rants/x/analyze"], ["POST", "/rants/x/blank"], ["GET", "/decisions/x"], ["POST", "/decisions/x/edits", { edits: [] }]] as const)
       expect((await req(m, u, p)).code, `${m} ${u}`).toBe(404);
   });
+  it("saves every kind of change to outcomes", async () => {
+    const d = (await req("POST", "/example")).body as { decisionId: string };
+    const send = async (edit: object) => {
+      const r = await req("POST", `/decisions/${d.decisionId}/edits`, { edits: [edit] });
+      expect(r.code).toBe(200);
+      return (r.body as Decision).options[0]!.outcomes!;
+    };
+    const [optionId, factorId] = ["o1", "f3"];
+    expect(await send({ type: "split-option", id: optionId, outcomes: [{ id: "a", name: "A" }, { id: "b", name: "B" }] })).toHaveLength(2);
+    expect(await send({ type: "outcome-score", optionId, outcomeId: "a", factorId, value: 5 })).toMatchObject([{ scores: { f3: 5 } }, {}]);
+    expect(await send({ type: "chance", optionId, outcomeId: "a", chance: 70 })).toMatchObject([{ chance: 70 }, { chance: 30 }]);
+    expect(await send({ type: "add-outcome", optionId, id: "c", name: "C" })).toHaveLength(3);
+    expect(await send({ type: "rename-outcome", optionId, id: "c", name: "D" })).toMatchObject([{}, {}, { name: "D" }]);
+    expect(await send({ type: "remove-outcome", optionId, id: "c" })).toHaveLength(2);
+    expect(await send({ type: "chance", optionId, outcomeId: "a", chance: null })).toMatchObject([{ chance: null }, { chance: null }]);
+  });
   it("rejects malformed edits without changing anything", async () => {
     const id = ((await req("POST", "/example")).body as RantView).decisionId!;
     const before = JSON.stringify(store.decision(id));
