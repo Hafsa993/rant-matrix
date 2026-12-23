@@ -45,3 +45,17 @@ Settings, as environment variables: `RANT_MODEL`, `OLLAMA_URL`, `WHISPER_MODEL` 
 | `npx tsx trial/safety.ts` | checks the real AI recognises people at risk (run it after any change to the AI instructions) |
 | `npx tsx trial/voice.ts` | compares speech models on spoken rants |
 | `SHOTS=<folder> npx playwright test shots` | photographs every screen for a design review |
+
+### Which AI model
+
+Both ran the same 20 rants on 23 December 2026. The instructions were tuned on some of these rants, so expect real ones to go a little worse, and results vary between runs.
+
+| | gpt-oss:20b (default) | qwen3:8b |
+|---|---|---|
+| Decision, venting or crisis told apart | 20 of 20 | 18 of 20 |
+| Options found | 37 of 38 | 38 of 38 |
+| Factors found | 43 of 47 | 46 of 47 |
+| Scores right | 57 of 65 | 48 of 65 |
+| Typical time, plugged in | 88 s | 65 s |
+
+qwen3:8b misses less but more often scores things backwards. To try it, set `RANT_MODEL=qwen3:8b`.
