@@ -5,8 +5,9 @@ export const NEUTRAL = 3;
 /** Leads smaller than this are "too close to call". */
 export const CLOSE_GAP = 0.25;
 export const MAX_WEIGHT = 10;
-const FAIL_AT = 2;
-const EPS = 1e-9;
+/** A must-have scoring this or less rules an option out. */
+export const FAIL_AT = 2;
+export const EPS = 1e-9;
 
 export interface RankedOption {
   optionId: string;

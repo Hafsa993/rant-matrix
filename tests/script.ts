@@ -1,8 +1,17 @@
 import { isSafety, type Call } from "./fakeOllama.ts";
 
+const isChat = (call: Call) => !!call.messages[0]?.content.includes("think through a decision");
+/** A chat reply that depends on the last message. */
+const advice = (call: Call) => {
+  const said = call.messages.at(-1)!.content;
+  if (said.includes("allergic")) return { leaning: { option: "", reasons_for: [], reasons_against: [] }, reply: "That changes things. O1 would be hard to live with.", news: [{ factor: "Allergies", belongs: "new", weight: "9", why: "It rules your days, and only one option sets it off." }], changes: [{ kind: "score", option: "O1", factor: "Allergies", value: "very bad" }, { kind: "score", option: "O1", factor: "F4", value: "okay" }] };
+  return { leaning: { option: "", reasons_for: [], reasons_against: [] }, reply: "I’d get the dog. Company matters most to you, but it costs more.", changes: [] };
+};
+
 /** Model replies for a simple two-option rant. */
 export const answers = (call: Call): object => {
   const ask = call.messages[1]!.content;
+  if (isChat(call)) return advice(call);
   if (isSafety(call)) return { at_risk: ask.includes("quietly at risk") };
   if (ask.includes("Find the decision")) {
     if (ask.includes("just venting")) return { kind: "no_decision", title: "", options: [], factors: [] };

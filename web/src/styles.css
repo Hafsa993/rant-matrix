@@ -67,6 +67,7 @@ mark { background: var(--mark); color: var(--on-mark); padding: .1em .15em; box-
 @media (prefers-reduced-motion: no-preference) {
   .grow-bar { transition: width .18s ease-out; }
   .bar { animation: breathe 2.4s ease-in-out infinite; }
+  .working { animation: breathe 2.4s ease-in-out infinite; }
   @keyframes breathe { 50% { opacity: .55; } }
   .heft { transition: font-size .18s ease-out, font-weight .18s ease-out; }
 }

@@ -1,12 +1,18 @@
+import { useState } from "react";
 import type { Edit } from "../../shared/edits.ts";
 import type { Decision, Factor, Option } from "../../shared/types.ts";
 import { EditableText } from "./EditableText.tsx";
+import { GutCheck } from "./GutCheck.tsx";
 import { AddItem } from "./Matrix.tsx";
 
 interface Props { decision: Decision; onEdit: (e: Edit) => void }
 
 /** Lets you correct what the AI heard before it affects the result. */
 export function Review({ decision: d, onEdit }: Props) {
+  const [gut, setGut] = useState(false);
+  // After re-reading a rant the first answer still stands, so it isn't asked twice.
+  const askGut = d.options.length > 1 && d.factors.length > 0 && d.gut === undefined;
+  if (gut && askGut) return <GutCheck decision={d} onEdit={onEdit} />;
   return (
     <main className="page grid gap-8 pt-6 pb-16">
       <div>
@@ -19,7 +25,7 @@ export function Review({ decision: d, onEdit }: Props) {
       <Items kind="option" title="You’re choosing between" items={d.options} d={d} onEdit={onEdit} />
       <Items kind="factor" title="What matters to you" items={d.factors} d={d} onEdit={onEdit} />
       </div>
-      <button className="btn-main justify-self-start" onClick={() => onEdit({ type: "reviewed" })}>Looks right, show the matrix</button>
+      <button className="btn-main justify-self-start" onClick={() => (askGut ? setGut(true) : onEdit({ type: "reviewed" }))}>Looks right, {askGut ? "carry on" : "show the matrix"}</button>
     </main>
   );
 }

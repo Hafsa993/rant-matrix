@@ -2,10 +2,12 @@ import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
 import Fastify from "fastify";
-import { EditsBody, RantBody, type Status } from "../shared/api.ts";
+import { ChatBody, EditsBody, RantBody, type Status } from "../shared/api.ts";
+import { fingerprint, type ChatPhase, type ChatProgress } from "../shared/chat.ts";
 import { sampleDecision } from "../shared/sample.ts";
 import { splitSentences } from "../shared/sentences.ts";
 import type { Decision } from "../shared/types.ts";
+import { advise } from "./advise.ts";
 import { AudioShelf, Inbox, MAX_AUDIO_BYTES } from "./audio.ts";
 import { extract } from "./extract.ts";
 import { modelStatus, type ModelConfig } from "./ollama.ts";
@@ -47,6 +49,25 @@ export function buildApp({ store, model, ports, voice, audioDir, inboxDir, inbox
       store.addTranscript(job.rantId, words);
       shelf.remove(file);
     },
+    chat: async (job, signal, onProgress) => {
+      const d = store.decisionOf(job.rantId);
+      const { messages } = store.chat(job.rantId);
+      if (!d || messages.at(-1)?.role !== "user") return;
+      const since = Date.now();
+      let shown = 0;
+      let last = "";
+      // Kept with the job, so the screen can follow along. A new phase is saved at once, the rest a few times a second.
+      const onStep = (phase: ChatPhase, text: string) => {
+        if (phase === last && Date.now() - shown < 400) return;
+        shown = Date.now();
+        last = phase;
+        onProgress(0, 0, JSON.stringify({ phase, since, text } satisfies ChatProgress));
+      };
+      const answer = await advise(d, messages, { config: model, signal, onStep });
+      signal.throwIfAborted();
+      if (!store.rant(job.rantId)) return;
+      store.addMessage(job.rantId, { role: "assistant", ...answer, basis: fingerprint(d) });
+    },
   });
   const shelf = new AudioShelf(store, audioDir, () => worker.wake());
   const inbox = inboxDir ? new Inbox(inboxDir, shelf, inboxSettleMs) : null;
@@ -86,8 +107,7 @@ export function buildApp({ store, model, ports, voice, audioDir, inboxDir, inbox
     return store.setText(req.params.id, body.data.text) ? store.rant(req.params.id) : missing(reply);
   });
   app.delete<ById>("/api/rants/:id", async (req, reply) => {
-    const job = store.rant(req.params.id)?.job;
-    if (job && (job.state === "queued" || job.state === "running")) worker.cancel(job.id);
+    for (const job of store.openJobs(req.params.id)) worker.cancel(job);
     const file = store.audioOf(req.params.id);
     if (file) shelf.remove(file);
     return store.deleteRant(req.params.id) ? { ok: true } : missing(reply);
@@ -148,6 +168,32 @@ export function buildApp({ store, model, ports, voice, audioDir, inboxDir, inbox
     const body = EditsBody.safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: "That change isn’t valid." });
     return store.edit(req.params.id, body.data.edits) ?? missing(reply);
+  });
+
+  app.get<ById>("/api/decisions/:id/chat", async (req, reply) => {
+    const found = store.decision(req.params.id);
+    return found ? store.chat(found.rantId) : missing(reply);
+  });
+  app.post<ById>("/api/decisions/:id/chat", async (req, reply) => {
+    const body = ChatBody.safeParse(req.body ?? {});
+    if (!body.success) return reply.code(400).send({ error: "Write a message first. It can be up to 4,000 characters." });
+    const found = store.decision(req.params.id);
+    if (!found) return missing(reply);
+    const { messages, job } = store.chat(found.rantId);
+    if (job?.state === "queued" || job?.state === "running") return reply.code(409).send({ error: "Wait for the answer first, or stop it." });
+    if (body.data.text) store.addMessage(found.rantId, { role: "user", text: body.data.text, crisis: false, changes: [], basis: "" });
+    else if (messages.at(-1)?.role !== "user") return reply.code(400).send({ error: "There’s nothing to answer yet." });
+    store.queue(found.rantId, "chat");
+    worker.wake();
+    return store.chat(found.rantId);
+  });
+  app.delete<ById>("/api/decisions/:id/chat", async (req, reply) => {
+    const found = store.decision(req.params.id);
+    if (!found) return missing(reply);
+    const { job } = store.chat(found.rantId);
+    if (job) worker.cancel(job.id);
+    store.clearChat(found.rantId);
+    return store.chat(found.rantId);
   });
 
   app.addHook("onReady", async () => worker.wake());

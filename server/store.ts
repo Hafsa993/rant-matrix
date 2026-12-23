@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { JobState, JobView, RantView, Source } from "../shared/api.ts";
+import type { ChatMessage, ChatProgress, ChatView } from "../shared/chat.ts";
 import { applyEdit, type Edit } from "../shared/edits.ts";
 import { mergeRerun } from "../shared/merge.ts";
 import type { Decision } from "../shared/types.ts";
@@ -40,8 +41,15 @@ export class Store {
       CREATE TABLE seen_audio (hash TEXT PRIMARY KEY) STRICT;
       PRAGMA user_version = 1;
     `);
+    if (version < 2) this.db.exec(`
+      CREATE TABLE messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, rant_id TEXT NOT NULL REFERENCES rants(id) ON DELETE CASCADE,
+        role TEXT NOT NULL, text TEXT NOT NULL, crisis INTEGER NOT NULL, changes TEXT NOT NULL, basis TEXT NOT NULL
+      ) STRICT;
+      PRAGMA user_version = 2;
+    `);
     // Work that was interrupted by closing the app starts again.
-    this.db.exec("UPDATE jobs SET state = 'queued', done = 0 WHERE state = 'running'");
+    this.db.exec("UPDATE jobs SET state = 'queued', done = 0 WHERE state = 'running'; UPDATE jobs SET label = '' WHERE type = 'chat'");
   }
 
   /** Writes a complete, consistent copy of the database. */
@@ -87,16 +95,17 @@ export class Store {
     decisionId: r.decision_id as string | null,
     title: r.title as string | null,
     hasAudio: r.audio !== null,
-    job: r.job_id ? {
-      id: r.job_id as string, type: r.type as JobView["type"], state: r.state as JobState,
-      done: r.done as number, total: r.total as number, label: r.label as string, error: r.error as string | null,
-    } : null,
+    job: r.job_id ? Store.jobView(r) : null,
+  });
+  private static jobView = (r: Row): JobView => ({
+    id: r.job_id as string, type: r.type as JobView["type"], state: r.state as JobState,
+    done: r.done as number, total: r.total as number, label: r.label as string, error: r.error as string | null,
   });
   private static VIEW = `
     SELECT r.*, d.id AS decision_id, json_extract(d.doc, '$.title') AS title,
       j.id AS job_id, j.type, j.state, j.done, j.total, j.label, j.error
     FROM rants r LEFT JOIN decisions d ON d.rant_id = r.id
-    LEFT JOIN jobs j ON j.seq = (SELECT max(seq) FROM jobs WHERE rant_id = r.id)`;
+    LEFT JOIN jobs j ON j.seq = (SELECT max(seq) FROM jobs WHERE rant_id = r.id AND type != 'chat')`;
   rants() { return (this.db.prepare(`${Store.VIEW} ORDER BY r.created_at DESC, r.rowid DESC`).all() as Row[]).map(this.view); }
   rant(id: string) { const r = this.get(`${Store.VIEW} WHERE r.id = ?`, id); return r ? this.view(r) : null; }
 
@@ -148,14 +157,43 @@ export class Store {
     });
   }
 
+  /** The decision made from a rant. */
+  decisionOf(rantId: string): Decision | null {
+    const r = this.get("SELECT doc FROM decisions WHERE rant_id = ?", rantId);
+    return r ? (JSON.parse(r.doc as string) as Decision) : null;
+  }
+
+  // --- chat ---
+  addMessage(rantId: string, m: Omit<ChatMessage, "id">) {
+    this.run("INSERT INTO messages (rant_id, role, text, crisis, changes, basis) VALUES (?, ?, ?, ?, ?, ?)", rantId, m.role, m.text, Number(m.crisis), JSON.stringify(m.changes), m.basis);
+  }
+  chat(rantId: string): ChatView {
+    const messages = (this.db.prepare("SELECT * FROM messages WHERE rant_id = ? ORDER BY id").all(rantId) as Row[]).map((r): ChatMessage => ({
+      id: r.id as number, role: r.role as ChatMessage["role"], text: r.text as string, crisis: !!r.crisis, changes: JSON.parse(r.changes as string) as ChatMessage["changes"], basis: r.basis as string,
+    }));
+    const job = this.get("SELECT *, id AS job_id FROM jobs WHERE rant_id = ? AND type = 'chat' ORDER BY seq DESC LIMIT 1", rantId);
+    // A chat job keeps its progress in its label.
+    const progress = job?.state === "running" && job.label ? (JSON.parse(job.label as string) as ChatProgress) : null;
+    return { messages, job: job ? { ...Store.jobView(job), label: "" } : null, progress };
+  }
+  /** Erases the conversation, including unfinished replies kept with its jobs. */
+  clearChat(rantId: string) {
+    this.tx(() => {
+      this.run("DELETE FROM messages WHERE rant_id = ?", rantId);
+      this.run("DELETE FROM jobs WHERE rant_id = ? AND type = 'chat'", rantId);
+    });
+    this.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  }
+
   // --- jobs ---
-  /** Queues work for a rant, or returns the job already waiting or running. */
+  openJobs(rantId: string) { return (this.db.prepare("SELECT id FROM jobs WHERE rant_id = ? AND state IN ('queued', 'running')").all(rantId) as Row[]).map((r) => r.id as string); }
+  /** Queues work for a rant, or returns the job already waiting or running. Chat has its own place, so it never stands in for reading the rant. */
   queue(rantId: string, type: Job["type"]): string {
     return this.tx(() => {
-      const open = this.get("SELECT id FROM jobs WHERE rant_id = ? AND state IN ('queued', 'running')", rantId);
+      const open = this.get("SELECT id FROM jobs WHERE rant_id = ? AND state IN ('queued', 'running') AND (type = 'chat') = ?", rantId, Number(type === "chat"));
       if (open) return open.id as string;
       const id = crypto.randomUUID();
-      this.run("INSERT INTO jobs (id, rant_id, type, state, label) VALUES (?, ?, ?, 'queued', 'Waiting')", id, rantId, type);
+      this.run("INSERT INTO jobs (id, rant_id, type, state, label) VALUES (?, ?, ?, 'queued', ?)", id, rantId, type, type === "chat" ? "" : "Waiting");
       return id;
     });
   }
@@ -164,5 +202,6 @@ export class Store {
     return r ? { id: r.id as string, rantId: r.rant_id as string, type: r.type as Job["type"] } : null;
   }
   progress(id: string, done: number, total: number, label: string) { this.run("UPDATE jobs SET done = ?, total = ?, label = ? WHERE id = ? AND state = 'running'", done, total, label, id); }
-  finish(id: string, state: "done" | "failed" | "cancelled", error: string | null = null) { return this.run("UPDATE jobs SET state = ?, error = ? WHERE id = ? AND state IN ('queued', 'running')", state, error, id) > 0; }
+  /** However a chat job ends, the AI's notes and half-written reply go with it. */
+  finish(id: string, state: "done" | "failed" | "cancelled", error: string | null = null) { return this.run("UPDATE jobs SET state = ?, error = ?, label = iif(type = 'chat', '', label) WHERE id = ? AND state IN ('queued', 'running')", state, error, id) > 0; }
 }

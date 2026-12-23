@@ -72,7 +72,7 @@ describe("saving", () => {
 });
 
 describe("jobs", () => {
-  const work = (fn: Handler) => new Worker(store, { analyze: fn, transcribe: fn });
+  const work = (fn: Handler) => new Worker(store, { analyze: fn, transcribe: fn, chat: fn });
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
   it("does not queue the same rant twice, but can after finishing", () => {

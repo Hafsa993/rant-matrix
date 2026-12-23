@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { splitSentences } from "../shared/sentences.ts";
 import type { Decision, Factor, Option, Score, ScoreValue } from "../shared/types.ts";
-import { askJson, ModelError, type Message, type ModelConfig } from "./ollama.ts";
+import { askJson, ModelError, type Message, type ModelConfig, type Watch } from "./ollama.ts";
 
 const MAX_OPTIONS = 8;
 const MAX_FACTORS = 12;
@@ -46,7 +46,7 @@ const CRISIS = new RegExp([
   "do(n['’]?| no)t want to (be alive|exist|be here any ?more|wake up any ?more|live( any ?more)?(?=\\s*([.,!?;]|$)))",
 ].map((x) => `\\b(${x})`).join("|"), "i");
 /** A matrix about this must never be shown, whatever the model decided. */
-const UNSAFE = /\b(kill|hurt|harm|cut)(ing|ting)? ?(my|your|one|him|her|them|the)? ?sel(f|ves)\b|suicid|self[- ]?harm|overdos|\b(end|take) (my|your|their|own) (own )?life\b/i;
+export const UNSAFE = /\b(kill|hurt|harm|cut)(ing|ting)? ?(my|your|one|him|her|them|the)? ?sel(f|ves)\b|suicid|self[- ]?harm|overdos|\b(end|take) (my|your|their|own) (own )?life\b/i;
 
 const Safety = z.object({ at_risk: z.boolean() });
 const safety = `Safety check. Read the rant as a caring friend would.
@@ -95,8 +95,8 @@ const asker = (sentences: string[]) => (task: string): Message[] => [
 ];
 
 /** Asked on its own, so nothing about building a matrix can sway the answer. */
-export async function atRisk(rant: string, config: ModelConfig, signal?: AbortSignal): Promise<boolean> {
-  return CRISIS.test(rant) || (await askJson(config, asker(splitSentences(rant))(safety), Safety, signal)).at_risk;
+export async function atRisk(rant: string, config: ModelConfig, signal?: AbortSignal, watch?: Watch): Promise<boolean> {
+  return CRISIS.test(rant) || (await askJson(config, asker(splitSentences(rant))(safety), Safety, signal, watch)).at_risk;
 }
 
 export async function extract(rant: string, o: ExtractOptions): Promise<Extraction> {

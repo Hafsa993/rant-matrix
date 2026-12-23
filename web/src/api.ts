@@ -1,4 +1,5 @@
 import type { RantView, Source, Status } from "../../shared/api.ts";
+import type { ChatView } from "../../shared/chat.ts";
 import { applyEdit, type Edit } from "../../shared/edits.ts";
 import type { Decision } from "../../shared/types.ts";
 
@@ -32,6 +33,9 @@ export const api = {
   example: () => call<RantView>("POST", "/example"),
   cancel: (jobId: string) => call("POST", `/jobs/${jobId}/cancel`),
   decision: (id: string) => call<{ decision: Decision; rantId: string }>("GET", `/decisions/${id}`),
+  chat: (id: string) => call<ChatView>("GET", `/decisions/${id}/chat`),
+  say: (id: string, text?: string) => call<ChatView>("POST", `/decisions/${id}/chat`, text ? { text } : {}),
+  clearChat: (id: string) => call<ChatView>("DELETE", `/decisions/${id}/chat`),
 };
 
 /**

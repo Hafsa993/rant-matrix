@@ -4,6 +4,7 @@ import type { Decision, Factor, Option, Score, ScoreValue } from "./types.ts";
 export type Edit =
   | { type: "title"; title: string }
   | { type: "reviewed" }
+  | { type: "gut"; optionId: string | null }
   | { type: "weight"; factorId: string; weight: number }
   | { type: "dealbreaker"; factorId: string; on: boolean }
   | { type: "score"; optionId: string; factorId: string; value: ScoreValue | null }
@@ -34,6 +35,13 @@ function moveScores(scores: Score[], key: "optionId" | "factorId", from: string,
   return kept;
 }
 
+/** Forgets the gut answer if it was about an option that is going away. */
+export function withoutGut(d: Decision, optionId: string): Decision {
+  if (d.gut !== optionId) return d;
+  const { gut: _, ...rest } = d;
+  return rest;
+}
+
 /** Applies one user edit. Returns the same object when the edit changes nothing. */
 export function applyEdit(d: Decision, e: Edit): Decision {
   const option = (id: string) => d.options.find((o) => o.id === id);
@@ -54,6 +62,8 @@ export function applyEdit(d: Decision, e: Edit): Decision {
     }
     case "reviewed":
       return d.reviewed ? d : { ...d, reviewed: true };
+    case "gut":
+      return e.optionId === d.gut || (e.optionId !== null && !option(e.optionId)) ? d : { ...d, gut: e.optionId };
     case "weight":
       return factor(e.factorId)
         ? patchFactor(e.factorId, { weight: clampWeight(e.weight), weightOrigin: "user" })
@@ -91,7 +101,7 @@ export function applyEdit(d: Decision, e: Edit): Decision {
     }
     case "remove-option":
       return option(e.id)
-        ? { ...d, removed: [...d.removed, ...names(option(e.id)!)], options: d.options.filter((o) => o.id !== e.id), scores: d.scores.filter((s) => s.optionId !== e.id) }
+        ? { ...withoutGut(d, e.id), removed: [...d.removed, ...names(option(e.id)!)], options: d.options.filter((o) => o.id !== e.id), scores: d.scores.filter((s) => s.optionId !== e.id) }
         : d;
     case "remove-factor":
       return factor(e.id)
@@ -103,6 +113,7 @@ export function applyEdit(d: Decision, e: Edit): Decision {
       if (!from || !into || from === into) return d;
       return {
         ...d,
+        ...(d.gut === from.id ? { gut: into.id } : {}),
         options: d.options
           .filter((o) => o !== from)
           .map((o) => (o === into ? { ...o, aliases: [...o.aliases, ...names(from)], evidence: union(o.evidence, from.evidence) } : o)),

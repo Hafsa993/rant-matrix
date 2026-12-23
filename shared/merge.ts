@@ -1,3 +1,4 @@
+import { withoutGut } from "./edits.ts";
 import type { Decision, Factor, Option, Score } from "./types.ts";
 
 const key = (s: string) => s.trim().toLowerCase();
@@ -54,8 +55,9 @@ export function mergeRerun(old: Decision, fresh: Decision): Decision {
   for (const s of old.scores) if (yourScore(s)) put({ ...s, evidence: remap(s.evidence) });
   const has = (xs: { id: string }[], id: string) => xs.some((x) => x.id === id);
 
+  const kept = old.gut && !has(options, old.gut) ? withoutGut(old, old.gut) : old;
   return {
-    ...old,
+    ...kept,
     sentences: fresh.sentences,
     warnings: fresh.warnings,
     reviewed: false,

@@ -9,9 +9,11 @@ Double-click **Start Rant Matrix.cmd**. Your browser opens at http://127.0.0.1:4
 
 For a desktop icon, double-click **Add Desktop Icon.cmd** once. Do it again if you move this folder.
 
-- **Type or talk** on the New rant page, or add a voice memo there.
+- **Type or talk** on the New rant page, or drop a voice memo file on the page. On the home page you can drop several at once.
 - **From your phone:** send voice memos to the `inbox` folder, for example with LocalSend with its save folder set to `inbox`. They appear on the home page. Originals are never changed.
-- **Check the transcript**, build the matrix, confirm what the AI heard, then move the sliders.
+- **Check the transcript**, build the matrix, confirm what the AI heard, say which option you're hoping for, then move the sliders.
+- **Worth finding out** shows which gaps could change the winner. **Check your weights** asks either/or questions and suggests weights that match your answers.
+- **Get the AI's recommendation**, then argue with it or tell it something new. It can suggest changes to the matrix, but nothing changes until you click Apply.
 
 An unknown score counts as 3. An option scoring 1 or 2 on a must-have is ruled out.
 
@@ -44,9 +46,10 @@ New to the code? Start with [ARCHITECTURE.md](ARCHITECTURE.md).
 | Command | Does |
 |---|---|
 | `npm run check` | types, unit tests, build and browser tests, all at once |
-| `node scripts/mutate.mjs step1` (to `step5`) | plants bugs and checks the tests catch them |
+| `node scripts/mutate.mjs step1` (to `step6`) | plants bugs and checks the tests catch them |
 | `npx tsx trial/run.ts gpt-oss:20b` | runs 20 answer-keyed rants through the real AI (start the app first; about half an hour) |
 | `npx tsx trial/safety.ts` | checks the real AI recognises people at risk (run it after any change to the AI instructions) |
+| `npx tsx trial/chat.ts` | has short conversations with the real AI and checks its answers |
 | `npx tsx trial/voice.ts` | compares speech models on spoken rants |
 | `SHOTS=<folder> npx playwright test shots` | photographs every screen for a design review |
 

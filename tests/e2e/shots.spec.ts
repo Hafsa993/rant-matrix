@@ -26,6 +26,18 @@ for (const look of looks)
     await page.getByRole("region", { name: "Result" }).waitFor();
     await page.getByRole("button", { name: /^Why: / }).nth(3).click();
     await snap("2-matrix");
+    await page.getByRole("button", { name: /^Ask me/ }).click();
+    await page.getByLabel("Your message").fill("I’m allergic");
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: /^Apply: / }).first().waitFor();
+    await snap("2b-talk");
+    rig.ai.ponder = true;
+    await page.getByLabel("Your message").fill("What am I missing?");
+    await page.keyboard.press("Enter");
+    await page.getByLabel("The AI’s notes").waitFor();
+    await snap("2c-thinking");
+    await page.getByRole("button", { name: "Stop" }).last().click();
+    rig.ai.ponder = false;
     await page.goto(`${rig.url}/#/new`);
     await page.getByRole("textbox").fill("I keep going back and forth on the job offer. The pay is better at Northwind but the commute is awful.");
     await snap("3-new");
@@ -38,6 +50,8 @@ for (const look of looks)
     await page.getByRole("button", { name: "Build my matrix" }).click();
     await expect(page.getByRole("heading", { name: "Did I hear that right?" })).toBeVisible();
     await snap("5-review");
+    await page.getByRole("button", { name: /Looks right/ }).click();
+    await snap("5b-hope");
     await page.goto(`${rig.url}/#/new`);
     await page.getByRole("button", { name: "Talk instead" }).click();
     await page.getByText("Listening").waitFor();

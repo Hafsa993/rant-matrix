@@ -1,16 +1,18 @@
 import { useMemo, useRef, useState } from "react";
 import type { Edit } from "../../shared/edits.ts";
-import { tippingText, verdict } from "../../shared/explain.ts";
+import { SCORE_WORDS, tippingText, verdict } from "../../shared/explain.ts";
+import { gutText } from "../../shared/insight.ts";
 import { drivers, parts, rank, tippingPoints, type Part, type RankedOption } from "../../shared/scoring.ts";
 import type { Decision, Origin, ScoreValue } from "../../shared/types.ts";
+import { Chat, RECOMMEND, type ChatControls } from "./Chat.tsx";
 import { EditableText } from "./EditableText.tsx";
-
-const SCORE_WORDS = ["very bad", "bad", "okay", "good", "very good"];
+import { Insights } from "./Insights.tsx";
+import { Tradeoffs } from "./Tradeoffs.tsx";
 
 interface Source { label: string; evidence: number[]; origin: Origin }
-interface Props { decision: Decision; onEdit: (e: Edit) => void }
+interface Props { decision: Decision; onEdit: (e: Edit) => void; chat?: ChatControls }
 
-export function Matrix({ decision: d, onEdit }: Props) {
+export function Matrix({ decision: d, onEdit, chat }: Props) {
   const [source, setSource] = useState<Source | null>(null);
   const words = useRef<HTMLElement>(null);
   const asked = useRef<Element | null>(null);
@@ -18,6 +20,11 @@ export function Matrix({ decision: d, onEdit }: Props) {
   const tips = useMemo(() => tippingPoints(d), [d]);
   const why = useMemo(() => drivers(d), [d]);
   const { headline, detail } = verdict(ranking);
+  const gut = useMemo(() => gutText(d), [d]);
+  const talk = () => {
+    if (!chat!.view.messages.length && !chat!.busy) void chat!.send(RECOMMEND);
+    requestAnimationFrame(() => document.getElementById("talk")?.scrollIntoView());
+  };
 
   const show = (s: Source) => {
     setSource(s);
@@ -34,10 +41,15 @@ export function Matrix({ decision: d, onEdit }: Props) {
         <div aria-live="polite">
           <h1 className="title mt-1 sm:text-6xl!">{headline}</h1>
           <p className="mt-3 text-lg text-soft">{detail}</p>
+          {gut && <p className="mt-3 text-lg">{gut.text}</p>}
         </div>
+        {gut?.missing && <div className="mt-3 max-w-md"><AddItem label="Add what’s missing" onAdd={(name) => onEdit({ type: "add-factor", id: crypto.randomUUID(), name })} /></div>}
         <ol className="mt-8 grid gap-4" aria-label="Ranking">
           {ranking.ranked.map((r) => <RankRow key={r.optionId} row={r} made={parts(d, r.optionId)} lead={r === ranking.leader} />)}
         </ol>
+        {chat && d.options.length > 1 && (chat.model === "ready" || chat.view.messages.length > 0) && (
+          <button className="btn-main mt-8" onClick={talk}>{chat.view.messages.length ? "Back to your conversation" : "Get the AI’s recommendation"}</button>
+        )}
       </section>
 
       <div className="grid items-start gap-x-12 gap-y-12 lg:grid-cols-[minmax(0,1fr)_20rem]">
@@ -121,6 +133,8 @@ export function Matrix({ decision: d, onEdit }: Props) {
         </section>
       </div>
 
+      <Insights decision={d} ranking={ranking} onEdit={onEdit} />
+
       <div className="grid items-start gap-x-16 gap-y-10 border-t border-ink pt-8 md:grid-cols-2">
         <section aria-label="What would change it">
           <h2 className="head">What would change it</h2>
@@ -149,6 +163,9 @@ export function Matrix({ decision: d, onEdit }: Props) {
           </section>
         )}
       </div>
+
+      <Tradeoffs decision={d} onEdit={onEdit} />
+      {chat && <Chat chat={chat} decision={d} onEdit={onEdit} />}
     </main>
   );
 }

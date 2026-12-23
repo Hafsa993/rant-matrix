@@ -1,0 +1,306 @@
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { advise, briefing, covers, partialReply, toEdits, wrongReasons } from "../server/advise.ts";
+import { buildApp } from "../server/app.ts";
+import { Store } from "../server/store.ts";
+import { describeChange, fingerprint, suggestions, type ChatMessage, type ChatView } from "../shared/chat.ts";
+import { applyEdit } from "../shared/edits.ts";
+import { sampleDecision as d } from "../shared/sample.ts";
+import { fakeOllama, isSafety, type Call } from "./fakeOllama.ts";
+import { fakeVoice } from "./fakeVoice.ts";
+import { answers } from "./script.ts";
+
+const msg = (role: "user" | "assistant", text: string, crisis = false): ChatMessage => ({ id: 1, role, text, crisis, changes: [], basis: "" });
+const none = { option: "", reasons_for: [], reasons_against: [] };
+let fake: Awaited<ReturnType<typeof fakeOllama>>;
+afterEach(() => fake?.close());
+const say = async (reply: object, history = [msg("user", "What should I do?")], risk = false) => {
+  fake = await fakeOllama((call) => (isSafety(call) ? { at_risk: risk } : { leaning: none, ...(reply as object) }));
+  return advise(d, history, { config: fake.config });
+};
+const asked = () => fake.calls.filter((c) => !isSafety(c)).at(-1)!;
+const safety = () => fake.calls.filter(isSafety).at(-1)!.messages[1]!.content;
+
+describe("what the model is told", () => {
+  it("includes the finished sums, the gaps and what you hoped for", () => {
+    const b = briefing({ ...d, gut: "o2" });
+    for (const s of ["I hate that", "\nCommute: weight 7", "Health insurance: weight 10, must-have", "Northwind offer (total 3.8 of 5)\n  very good: Pay, Health insurance\n  good: Learning\n  very bad: Commute\n  unknown: Team", "Too close to call", "Go freelance wins", "hoped for: Stay put"]) expect(b).toContain(s);
+    expect(briefing(d)).not.toContain("hoped for");
+  });
+  it("marks ruled-out options and copes with an empty matrix", () => {
+    expect(briefing(applyEdit(d, { type: "score", optionId: "o3", factorId: "f5", value: 1 }))).toContain("Go freelance (ruled out, fails: Health insurance)");
+    expect(briefing({ ...d, options: [], factors: [], scores: [], sentences: [] })).toContain("(none yet)");
+  });
+});
+
+describe("answers", () => {
+  it("shows names in place of codes, and streams the text", async () => {
+    const seen: string[] = [];
+    const parts = ['{"leaning":{"option":"","reasons_for":[],"reasons_against":[]},"reply":"Take O1. F1 matt', 'ers most, F99 doesn’t.","changes":[]}'].map((content) => `${JSON.stringify({ message: { content } })}\n`);
+    fake = await fakeOllama((call) => isSafety(call) ? { at_risk: false } : (res) => { res.write(parts[0]); setTimeout(() => res.end(`${parts[1]}{"done":true}`), 80); });
+    const r = await advise(d, [msg("user", "What should I do?")], { config: fake.config, onStep: (p, t) => { if (p === "writing") seen.push(t); } });
+    expect(r).toEqual({ text: "Take Northwind offer. Pay matters most, F99 doesn’t.", crisis: false, changes: [] });
+    expect(seen).toEqual(["Take Northwind offer. F1 matt".replace("F1", "Pay"), r.text]);
+  });
+  it("sends the conversation in order, without crisis replies, and only the latest part", async () => {
+    await say({ reply: "ok", changes: [] }, [msg("user", "old one"), msg("assistant", "", true), ...Array.from({ length: 13 }, (_, i) => msg(i % 2 ? "assistant" : "user", `m${i}`))]);
+    const sent = asked().messages.slice(1);
+    expect(sent).toHaveLength(12);
+    expect(sent.at(-1)!.content).toMatch(/^m12\n[\s\S]*Too close to call/);
+    expect(sent[0]).toEqual({ role: "assistant", content: "m1" }); // not as "changes: none", which teaches it to suggest nothing
+  });
+  it("leaves a support message out of what the model sees", async () => {
+    await say({ reply: "ok", changes: [] }, [msg("user", "first"), msg("assistant", "", true), msg("user", "second")]);
+    expect(asked().messages.slice(1).map((m) => m.role)).toEqual(["user", "user"]);
+  });
+  it("tries again when the reply is empty", async () => {
+    fake = await fakeOllama((call, n) => isSafety(call) ? { at_risk: false } : n < 3 ? { leaning: none, reply: n < 2 ? "..." : " ", changes: [] } : { leaning: none, reply: "Better.", changes: [] });
+    expect((await advise(d, [msg("user", "hi")], { config: fake.config })).text).toBe("Better.");
+  });
+  it("sends back reasons that contradict the matrix, and accepts the corrected answer", async () => {
+    const bad = { leaning: { option: "stay put", reasons_for: ["Team", "Learning"], reasons_against: ["Commute"] }, reply: "Stay, you’re learning a lot.", changes: [] };
+    const good = { leaning: { option: "Stay put", reasons_for: ["Team"], reasons_against: ["Learning", "Pay"] }, reply: "Stay for the team.", changes: [] };
+    fake = await fakeOllama((call, n) => isSafety(call) ? { at_risk: false } : n < 2 ? bad : good);
+    const seen: string[] = [];
+    expect((await advise(d, [msg("user", "hi")], { config: fake.config, onStep: (p, t) => { if (p === "writing") seen.push(t); } })).text).toBe("Stay for the team.");
+    expect(seen.join()).not.toContain("learning a lot");
+    expect(seen.at(-1)).toBe("Stay for the team.");
+    const told = asked().messages.at(-1)!.content;
+    expect(told).toContain("Learning is very bad for Stay put, so it can't be a reason for it.");
+    expect(told).toContain("Commute is good for Stay put, so it can't be a reason against it.");
+    expect(told).not.toContain("Team is");
+    await fake.close();
+    await expect(say(bad)).rejects.toMatchObject({ code: "invalid" });
+  });
+  it("may reason from what you just said, and keeps its suggestions", async () => {
+    const seen: string[] = [];
+    const reply = { news: [{ factor: "Family", belongs: "new", weight: "8", why: "Only one is near them." }, { factor: "Team", belongs: "existing", weight: "", why: "You met them." }, { factor: "Rain", belongs: "no", weight: "", why: "It rains everywhere." }], changes: [{ kind: "score", option: "Northwind offer", factor: "Team", value: "good" }, { kind: "score", option: "Northwind offer", factor: "Family", value: "very bad" }], leaning: { option: "Northwind offer", reasons_for: ["Team"], reasons_against: ["Family"] }, reply: "Go." };
+    fake = await fakeOllama((call) => isSafety(call) ? { at_risk: false } : reply);
+    const r = await advise(d, [msg("user", "hi")], { config: fake.config, onStep: (p, t) => { if (p === "writing") seen.push(t); } });
+    expect(fake.calls).toHaveLength(2);
+    expect(seen.at(-1)).toBe("Go.");
+    expect(r.text).toBe("Go.\n\nWorth adding “Family”: Only one is near them.\n\nNot worth adding “Rain”: It rains everywhere.");
+    expect(r.changes.map((e) => e.type)).toEqual(["add-factor", "weight", "score", "score"]);
+  });
+  it("adds a factor it calls new even if it lists no change", async () => {
+    const r = await say({ news: ["Family", "Fun"].map((factor) => ({ factor, belongs: "new", weight: "lots", why: "It matters." })), reply: "ok" });
+    expect(r.changes).toMatchObject([{ type: "add-factor", name: "Family" }, { type: "add-factor", name: "Fun" }]);
+    expect(r.text).toBe("ok\n\nWorth adding “Family”: It matters.\n\nWorth adding “Fun”: It matters.");
+  });
+  it("won’t count the same thing twice", async () => {
+    expect(["Team quality", "the  TEAM", "Teamwork", "Insurance"].map((n) => covers(d, n))).toEqual(["Team", "Team", undefined, undefined]);
+    const seen: string[] = [];
+    const twice = { news: [{ factor: "Team quality", belongs: "new", weight: "6", why: "x" }], leaning: none, reply: "Twice." };
+    fake = await fakeOllama((call, n) => isSafety(call) ? { at_risk: false } : n < 2 ? twice : { ...twice, news: [], reply: "Once." });
+    expect((await advise(d, [msg("user", "hi")], { config: fake.config, onStep: (p, t) => { if (p === "writing") seen.push(t); } })).text).toBe("Once.");
+    expect(seen).toEqual(["Once."]);
+    expect(asked().messages.at(-1)!.content).toContain("already covered by the factor Team");
+  });
+  it("doesn’t let an unknown, a middling score or a made-up name count as a reason", () => {
+    const l = (option: string, reasons_for: string[], reasons_against: string[] = []) => wrongReasons(applyEdit(d, { type: "score", optionId: "o1", factorId: "f4", value: 3 }), { option, reasons_for, reasons_against }).length;
+    expect([l("", ["x"]), l("Mars", []), l("Northwind offer", ["Pay"], ["Commute"]), l("Northwind offer", ["Team"], ["Team"]), l("Northwind offer", ["Learning"], ["Learning"]), l("Northwind offer", ["Prestige"])]).toEqual([0, 1, 0, 2, 2, 1]);
+  });
+  it("says what it is doing, in order, with its notes", async () => {
+    const line = (message: object) => `${JSON.stringify({ message })}\n`;
+    const bad = { leaning: { option: "Stay put", reasons_for: ["Learning"], reasons_against: [] }, reply: "Stay.", changes: [] };
+    const send = (thinking: string, content: object) => (res: import("node:http").ServerResponse) => res.end(`${line({ thinking })}${line({ content: JSON.stringify(content) })}{"done":true}`);
+    fake = await fakeOllama((call, n) => isSafety(call) ? send("PRIVATE", { at_risk: false }) : n < 2 ? send("O1 pays well.", bad) : send("Fix it.", { ...bad, leaning: none }));
+    const steps: string[] = [];
+    await advise(d, [msg("user", "hi")], { config: fake.config, onStep: (p, t) => steps.push(`${p}: ${t}`) });
+    expect(steps.filter((s, i) => s !== steps[i - 1])).toEqual(["loading: ", "reading: ", "thinking: Northwind offer pays well.", "rewriting: ", "rewriting: Fix it.", "writing: Stay."]);
+  });
+  it("keeps only the latest notes, and none that touch on self-harm", async () => {
+    const run = async (thinking: string) => {
+      fake = await fakeOllama((call) => isSafety(call) ? { at_risk: false } : (res) => res.end(`${JSON.stringify({ message: { thinking } })}\n${JSON.stringify({ message: { content: JSON.stringify({ leaning: none, reply: "ok", changes: [] }) } })}\n{"done":true}`));
+      let seen = "";
+      await advise(d, [msg("user", "hi")], { config: fake.config, onStep: (p, t) => { if (p === "thinking") seen = t; } });
+      await fake.close();
+      return seen;
+    };
+    const long = await run(`${"First bit. ".repeat(200)}The end.`);
+    expect(long.length).toBeLessThan(1_201);
+    expect(long).toMatch(/^First bit\.[\s\S]*The end\.$/);
+    expect(await run("They might hurt themselves.")).toBe("");
+  });
+  it.each([['{"reply":"Hello', "Hello"], ['{"reply": "a \\"b\\" c\\', 'a "b" c'], ['{"reply":"caf\\u00e', "caf"], ['{"rep', ""], ['{"reply":"all","changes":[{"kind":"', "all"]])("reads an unfinished reply %j", (t, want) => expect(partialReply(t)).toBe(want));
+});
+
+describe("safety in chat", () => {
+  it("gives support, not advice, when someone may be at risk", async () => {
+    expect(await say({ reply: "x", changes: [] }, undefined, true)).toEqual({ text: "", crisis: true, changes: [] });
+    expect(fake.calls.every(isSafety)).toBe(true);
+    await fake.close();
+    expect((await say({ reply: "x", changes: [] }, [msg("user", "honestly I want to die")])).crisis).toBe(true);
+    expect(fake.calls).toEqual([]);
+  });
+  it("reads the rant the first time, then the recent messages, and not one already answered", async () => {
+    await say({ reply: "x", changes: [] });
+    expect(safety()).toContain("health insurance");
+    await fake.close();
+    await say({ reply: "x", changes: [] }, [msg("user", "FLAGGED"), msg("assistant", "", true), msg("user", "one"), msg("assistant", "a"), msg("user", "two")]);
+    expect(safety()).not.toContain("FLAGGED");
+    expect(safety()).not.toContain("health insurance");
+    expect(safety()).toMatch(/one[\s\S]*two/);
+  });
+  it("throws away an unsafe answer", async () => {
+    expect((await say({ reply: "You could hurt yourself instead.", changes: [] })).crisis).toBe(true);
+    await fake.close();
+    expect((await say({ reply: "ok", changes: [{ kind: "add_option", option: "End my life", factor: "", value: "" }] })).crisis).toBe(true);
+  });
+});
+
+describe("suggested changes", () => {
+  const c = (kind: string, option = "", factor = "", value = "") => ({ kind, option, factor, value }) as Parameters<typeof toEdits>[1][number];
+  const edits = (...xs: ReturnType<typeof c>[]) => toEdits(d, xs, () => "new");
+  it("turns valid ones into edits, by code or name", () => {
+    expect(edits(c("score", "O1", "F3", "good"), c("weight", "", "commute", "4"), c("must_have", "", "F1", "yes"), c("add_option", "Go part time")))
+      .toEqual([{ type: "add-option", id: "new", name: "Go part time" }, { type: "score", optionId: "o1", factorId: "f3", value: 4 }, { type: "weight", factorId: "f2", weight: 4 }, { type: "dealbreaker", factorId: "f1", on: true }]);
+  });
+  it("drops nonsense, repeats and things that change nothing", () => {
+    expect(edits(c("score", "O9", "F1", "good"), c("score", "O1", "F1", "amazing"), c("score", "O1", "F1", "very good"), c("weight", "", "F1", "11"), c("weight", "", "F1", "8"), c("must_have", "", "F1", "maybe"), c("add_factor", "", "pay"), c("add_factor", "", "F7"), c("add_factor", "", "F1 Pay"), c("add_option"))).toEqual([]);
+    expect(edits(c("weight", "", "F1", "3"), c("weight", "", "F1", "4"))).toHaveLength(1);
+    expect(edits(...[1, 2, 3, 4, 5].flatMap((n) => [c("weight", "", `F${n}`, "0"), c("score", "O1", `F${n}`, "okay"), c("score", "O2", `F${n}`, "okay")]))).toHaveLength(12);
+  });
+  it("can add a factor complete with its weight and scores, in an order that works", () => {
+    const got = edits(c("score", "Northwind offer", "Near family", "very bad"), c("add_factor", "", "F6 Near family", "9"), c("score", "O2", "F6", "very good"));
+    expect(got).toEqual([{ type: "add-factor", id: "new", name: "Near family" }, { type: "weight", factorId: "new", weight: 9 }, { type: "score", optionId: "o1", factorId: "new", value: 1 }, { type: "score", optionId: "o2", factorId: "new", value: 5 }]);
+    expect(got.reduce(applyEdit, d).factors.at(-1)).toMatchObject({ name: "Near family", weight: 9 });
+  });
+  it("describes them against the matrix as it is now", () => {
+    const e = { type: "score", optionId: "o1", factorId: "f3", value: 4 } as const;
+    expect(describeChange(d, e)).toEqual({ done: false, text: "Northwind offer, Team: unknown to good" });
+    expect(describeChange(applyEdit(d, e), e)).toEqual({ done: true, text: "Northwind offer, Team: good" });
+    expect(describeChange(applyEdit(d, { type: "remove-option", id: "o1" }), e)).toBeNull();
+    expect(describeChange(d, { type: "weight", factorId: "f1", weight: 3 })!.text).toBe("Weight of Pay: 8 to 3");
+  });
+  it("shows something new as one suggestion, with its weight and scores", () => {
+    const changes = edits(c("add_factor", "", "Family", "9"), c("score", "O1", "Family", "bad"), c("must_have", "", "Family", "yes"), c("score", "O1", "Team", "good"));
+    const [family, team, ...rest] = suggestions(d, changes);
+    expect(rest).toEqual([]);
+    expect(family).toMatchObject({ text: "Add what matters: Family", detail: "weight 9, Northwind offer: bad, must-have", done: false, ready: true });
+    expect(family!.edits).toHaveLength(4);
+    expect(team).toMatchObject({ text: "Northwind offer, Team: unknown to good", detail: "", ready: true });
+    expect(suggestions(family!.edits.reduce(applyEdit, d), changes)[0]).toMatchObject({ done: true });
+  });
+  it("keeps a score apart when both its option and its factor are new", () => {
+    const changes = [{ type: "add-factor", id: "f", name: "Family" }, { type: "add-option", id: "o", name: "Wait" }, { type: "score", optionId: "o", factorId: "f", value: 4 }, { type: "score", optionId: "o", factorId: "f1", value: 2 }] as const;
+    expect(suggestions(d, [...changes]).map((x) => [x.text, x.detail, x.ready])).toEqual([["Add what matters: Family", "", true], ["Add an option: Wait", "Pay: bad", true], ["Wait, Family: unknown to good", "", false]]);
+  });
+  it("doesn’t add a factor under another name it goes by", () => {
+    const known = { ...d, factors: d.factors.map((f) => (f.id === "f1" ? { ...f, aliases: ["Salary"] } : f)) };
+    expect(toEdits(known, [c("add_factor", "", "salary", "5")])).toEqual([]);
+  });
+  it("sees that something was already added under the same name", () => {
+    const e = { type: "add-factor", id: "new", name: "Near family" } as const;
+    expect([d, applyEdit(d, e), applyEdit(d, { ...e, id: "other", name: "near Family" })].map((x) => describeChange(x, e)!.done)).toEqual([false, true, true]);
+  });
+  it("knows when the matrix has changed, but ignores the title", () => {
+    expect(fingerprint({ ...d, title: "Other" })).toBe(fingerprint(d));
+    for (const e of [{ type: "weight", factorId: "f1", weight: 3 }, { type: "score", optionId: "o1", factorId: "f3", value: 4 }, { type: "dealbreaker", factorId: "f1", on: true }, { type: "rename-option", id: "o1", name: "X" }] as const)
+      expect(fingerprint(applyEdit(d, e))).not.toBe(fingerprint(d));
+  });
+});
+
+describe("chat through the app", () => {
+  let dir: string; let store: Store; let v: ReturnType<typeof fakeVoice>; let built: ReturnType<typeof buildApp>; let id: string; let rantId: string; let reply: (c: Call) => object | string;
+  const file = () => join(dir, "r.db");
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), "chat-")); reply = answers;
+    fake = await fakeOllama((c) => reply(c)); v = fakeVoice(); store = new Store(file());
+    built = buildApp({ store, model: fake.config, ports: [4317], voice: v.voice, audioDir: join(v.dir, "audio") });
+    await built.app.ready();
+    rantId = store.addRant("Cat or dog", "typed");
+    id = store.saveResult(rantId, { ...d, id: "d1" });
+  });
+  afterEach(async () => { await built.app.close(); v.clean(); rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); });
+  const call = async (method: "GET" | "POST" | "DELETE", body?: object, path = `/api/decisions/${id}/chat`) => {
+    const r = await built.app.inject({ method, url: path, headers: { host: "127.0.0.1:4317" }, ...(body ? { payload: body } : {}) });
+    return { code: r.statusCode, body: r.json() as ChatView };
+  };
+
+  it("answers, remembers, and leaves the matrix and the rant's own progress alone", async () => {
+    expect((await call("POST", { text: "I’m allergic to cats" })).body.job!.state).toMatch(/queued|running/);
+    await built.worker.idle();
+    const { messages, job } = (await call("GET")).body;
+    expect(job!.state).toBe("done");
+    expect(messages.map((m) => m.text)).toEqual(["I’m allergic to cats", "That changes things. Northwind offer would be hard to live with.\n\nWorth adding “Allergies”: It rules your days, and only one option sets it off."]);
+    expect(messages[1]).toMatchObject({ changes: [{ type: "add-factor", name: "Allergies" }, { type: "weight", weight: 9 }, { type: "score", value: 1 }, { type: "score", value: 3 }], basis: fingerprint(d) });
+    expect(store.decision(id)!.decision).toEqual({ ...d, id: "d1" });
+    expect(store.rant(rantId)!.job).toBeNull();
+  });
+  it.each(["done", "failed", "cancelled"] as const)("shares its progress while working and keeps none of it once %s", async (end) => {
+    const answer = JSON.stringify({ message: { content: JSON.stringify({ leaning: none, reply: "Done.", changes: [] }) } });
+    const last = { done: `${answer}\n{"done":true}`, failed: '{"error":"broke"}', cancelled: "" }[end];
+    reply = (c) => (isSafety(c) ? { at_risk: false } : ((res: import("node:http").ServerResponse) => {
+      res.write(`${JSON.stringify({ message: { thinking: "SCRATCH notes" } })}\n`);
+      if (last) setTimeout(() => res.end(last), 1000);
+    }) as never);
+    const start = Date.now();
+    await call("POST", { text: "hi" });
+    await expect.poll(async () => (await call("GET")).body.progress).toMatchObject({ phase: "thinking", text: "SCRATCH notes" });
+    const { progress, job } = (await call("GET")).body;
+    expect(progress!.since).toBeGreaterThanOrEqual(start);
+    if (end === "cancelled") built.worker.cancel(job!.id);
+    await built.worker.idle();
+    expect((await call("GET")).body).toMatchObject({ progress: null, job: { state: end } });
+    const { db } = store as unknown as { db: { prepare(s: string): { all(): unknown } } };
+    expect(db.prepare("SELECT label FROM jobs").all()).toEqual([{ label: "" }]);
+  });
+  it("refuses blanks, long messages, a second message while busy, and unknown decisions", async () => {
+    for (const body of [{ text: "  " }, { text: "x".repeat(4001) }, {}]) expect((await call("POST", body)).code).toBe(400);
+    await call("POST", { text: "one" });
+    expect((await call("POST", { text: "two" })).code).toBe(409);
+    expect((await call("GET", undefined, "/api/decisions/nope/chat")).code).toBe(404);
+    expect((await call("POST", { text: "a" }, "/api/decisions/nope/chat")).code).toBe(404);
+  });
+  it("keeps the message when the answer fails, and can try again", async () => {
+    reply = (c) => (isSafety(c) ? { at_risk: false } : "not json");
+    await call("POST", { text: "hello" });
+    await built.worker.idle();
+    expect((await call("GET")).body).toMatchObject({ messages: [{ text: "hello" }], job: { state: "failed" } });
+    reply = answers;
+    await call("POST", {});
+    await built.worker.idle();
+    expect((await call("GET")).body.messages).toHaveLength(2);
+  });
+  it("doesn't get in the way of reading the rant again", () => {
+    const chat = store.queue(rantId, "chat");
+    const read = store.queue(rantId, "analyze");
+    expect(read).not.toBe(chat);
+    expect(store.queue(rantId, "chat")).toBe(chat);
+    expect(store.openJobs(rantId).sort()).toEqual([chat, read].sort());
+  });
+  it("erases the conversation from the disk", async () => {
+    const secret = "GREEN-GIRAFFE-7";
+    reply = (c) => (isSafety(c) ? { at_risk: false } : { leaning: none, reply: `${secret} ${"word ".repeat(300)}`, changes: [] });
+    await call("POST", { text: secret });
+    await built.worker.idle();
+    const onDisk = () => readdirSync(dir).some((f) => readFileSync(join(dir, f)).includes(secret));
+    expect(onDisk()).toBe(true);
+    expect((await call("DELETE")).body).toEqual({ messages: [], job: null, progress: null });
+    expect(onDisk()).toBe(false);
+    expect(store.decision(id)).not.toBeNull();
+  });
+  it("stops an answer in progress when the rant is deleted", async () => {
+    reply = () => (() => {}) as never; // never answers
+    await call("POST", { text: "hello" });
+    await expect.poll(() => fake.calls.length).toBe(1);
+    const start = Date.now();
+    expect((await call("DELETE", undefined, `/api/rants/${rantId}`)).code).toBe(200);
+    await built.worker.idle();
+    expect(Date.now() - start).toBeLessThan(1000);
+    expect(store.chat(rantId)).toEqual({ messages: [], job: null, progress: null });
+  });
+  it("adds chat to a database made before it existed", () => {
+    const old = join(dir, "old.db");
+    const a = new Store(old); const r = a.addRant("kept", "typed");
+    (a as unknown as { db: { exec(s: string): void } }).db.exec("DROP TABLE messages; PRAGMA user_version = 1");
+    a.close();
+    const b = new Store(old);
+    b.addMessage(r, { role: "user", text: "hi", crisis: false, changes: [], basis: "" });
+    expect([b.rant(r)!.text, b.chat(r).messages.length]).toEqual(["kept", 1]);
+    b.close();
+  });
+});

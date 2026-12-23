@@ -17,6 +17,7 @@ test("a typed rant becomes a reviewed, saved matrix", async ({ page, rig }) => {
   await page.getByLabel("Factor name: Company").fill("Friendship");
   await page.keyboard.press("Enter");
   await page.getByRole("button", { name: /Looks right/ }).click();
+  await page.getByRole("button", { name: "I don’t know" }).click();
   await expect(page.getByText("Ruled out: Cost")).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Cat is the only one left");
   await page.goto(`${rig.url}/#/`);
@@ -29,6 +30,7 @@ test("reading again keeps changes and asks for a fresh review", async ({ page, r
   await build(page);
   await page.getByLabel("Option name: Cat").fill("Kitten");
   await page.getByRole("button", { name: /Looks right/ }).click();
+  await page.getByRole("button", { name: "Kitten" }).click();
   await page.getByLabel("Weight of Cost").fill("9");
   await page.getByLabel("Remove factor Company").click();
   await page.getByRole("link", { name: "Open the rant" }).click();

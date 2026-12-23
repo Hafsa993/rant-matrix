@@ -48,7 +48,17 @@ function thinking(model: string) {
   return {};
 }
 
-async function send(config: ModelConfig, messages: Message[], schema: unknown, signal?: AbortSignal): Promise<string> {
+/** Follow an answer while it is being made. */
+export interface Watch {
+  /** The answer so far. */
+  onText?: (soFar: string) => void;
+  /** The model's private notes so far, for models that make them. */
+  onThinking?: (soFar: string) => void;
+  /** The answer didn't pass its checks, and is being asked for again. */
+  onRetry?: () => void;
+}
+
+async function send(config: ModelConfig, messages: Message[], schema: unknown, signal?: AbortSignal, watch: Watch = {}): Promise<string> {
   const idle = new AbortController();
   let timer = setTimeout(() => idle.abort(), config.idleMs);
   const alive = () => { clearTimeout(timer); timer = setTimeout(() => idle.abort(), config.idleMs); };
@@ -69,13 +79,15 @@ async function send(config: ModelConfig, messages: Message[], schema: unknown, s
     if (res.status === 404) throw new ModelError("missing-model", `The model ${config.model} isn’t downloaded.`);
     if (!res.ok || !res.body) throw new ModelError("failed", `Ollama answered with an error (${res.status}).`);
     let content = "";
+    let notes = "";
     let pending = "";
     let finished = false;
     const read = (line: string) => {
       if (!line.trim()) return;
-      const part = JSON.parse(line) as { message?: { content?: string }; done?: boolean; error?: string };
+      const part = JSON.parse(line) as { message?: { content?: string; thinking?: string }; done?: boolean; error?: string };
       if (part.error) throw new ModelError("failed", `The model stopped: ${part.error}`);
       content += part.message?.content ?? "";
+      notes += part.message?.thinking ?? "";
       finished ||= part.done === true;
     };
     const decoder = new TextDecoder();
@@ -84,7 +96,10 @@ async function send(config: ModelConfig, messages: Message[], schema: unknown, s
       pending += decoder.decode(chunk, { stream: true });
       const lines = pending.split("\n");
       pending = lines.pop()!;
+      const before = [content.length, notes.length];
       lines.forEach(read);
+      if (notes.length > before[1]!) watch.onThinking?.(notes);
+      if (content.length > before[0]!) watch.onText?.(content);
     }
     read(pending + decoder.decode());
     if (!finished) throw new ModelError("failed", "The model’s answer was cut off.");
@@ -100,12 +115,12 @@ async function send(config: ModelConfig, messages: Message[], schema: unknown, s
   }
 }
 
-/** Asks for JSON of a given shape. Bad output gets one more try, with the problem explained. */
-export async function askJson<T>(config: ModelConfig, messages: Message[], shape: z.ZodType<T>, signal?: AbortSignal): Promise<T> {
+/** Asks for JSON of a given shape. Bad output goes back with the problem explained, until it has had `tries` in all. */
+export async function askJson<T>(config: ModelConfig, messages: Message[], shape: z.ZodType<T>, signal?: AbortSignal, watch: Watch = {}, tries = 2): Promise<T> {
   const schema = z.toJSONSchema(shape);
   let history = messages;
-  for (let attempt = 0; ; attempt++) {
-    const text = await send(config, history, schema, signal);
+  for (let attempt = 1; ; attempt++) {
+    const text = await send(config, history, schema, signal, watch);
     let problem: string;
     try {
       const parsed = shape.safeParse(findJson(text));
@@ -114,7 +129,8 @@ export async function askJson<T>(config: ModelConfig, messages: Message[], shape
     } catch (e) {
       problem = (e as Error).message;
     }
-    if (attempt === 1) throw new ModelError("invalid", "The AI’s answer came back muddled. Try again.");
+    if (attempt >= tries) throw new ModelError("invalid", "The AI’s answer came back muddled. Try again.");
+    watch.onRetry?.();
     history = [...messages, { role: "assistant", content: text }, { role: "user", content: `That did not fit the required JSON:\n${problem}\nReply again with only the corrected JSON object.` }];
   }
 }

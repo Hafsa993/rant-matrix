@@ -1,5 +1,8 @@
 import type { Ranking, TippingPoint } from "./scoring.ts";
 
+export const SCORE_WORDS = ["very bad", "bad", "okay", "good", "very good"] as const;
+export const scoreWord = (v: number | null) => (v === null ? "unknown" : SCORE_WORDS[v - 1]!);
+
 const list = (names: string[]) => new Intl.ListFormat("en", { type: "conjunction" }).format(names);
 
 /** The headline and the sentence under it. */

@@ -48,4 +48,6 @@ export interface Decision {
   warnings: string[];
   /** Whether you've confirmed what the AI heard. */
   reviewed: boolean;
+  /** The option you hoped for before seeing the result; null if you didn't know. Missing if you weren't asked. */
+  gut?: string | null;
 }

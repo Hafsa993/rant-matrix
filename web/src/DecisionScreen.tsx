@@ -1,5 +1,7 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import { api, DecisionEditor } from "./api.ts";
+import { useChat } from "./Chat.tsx";
+import { Crisis } from "./Crisis.tsx";
 import { Matrix } from "./Matrix.tsx";
 import { Review } from "./Review.tsx";
 
@@ -21,8 +23,23 @@ export function DecisionScreen({ id }: { id: string }) {
     return () => { gone = true; removeEventListener("pagehide", leave); leave(); };
   }, [id]);
 
+  const chat = useChat(id, async () => {
+    const e = editor.current;
+    await e?.flush();
+    if (e?.error) throw new Error(`Your changes aren’t saved yet: ${e.error}`);
+  });
+  const [dismissed, setDismissed] = useState(0);
+  const last = chat.view.messages.at(-1);
+
   const ed = editor.current;
   if (!ed) return <main className="page py-8">{error ? <p role="alert">{error}</p> : <p className="text-soft">Opening…</p>}</main>;
+  if (last?.crisis && last.id !== dismissed)
+    return (
+      <main className="page max-w-[82rem] pt-4 pb-16 sm:pt-8">
+        <div className="max-w-[52rem]"><Crisis /></div>
+        <button className="quiet mt-10" onClick={() => setDismissed(last.id)}>Go back to the matrix</button>
+      </main>
+    );
   return (
     <>
       <div className="page flex items-center gap-4 text-sm">
@@ -30,7 +47,7 @@ export function DecisionScreen({ id }: { id: string }) {
         <span className="text-soft" role="status">{ed.error ? "" : ed.unsaved ? "Saving…" : "Saved"}</span>
         {ed.error && <span role="alert" className="text-bad">Not saved: {ed.error} <button className="link" onClick={() => void ed.flush()}>Try again</button></span>}
       </div>
-      {ed.decision.reviewed ? <Matrix decision={ed.decision} onEdit={ed.edit} /> : <Review decision={ed.decision} onEdit={ed.edit} />}
+      {ed.decision.reviewed ? <Matrix decision={ed.decision} onEdit={ed.edit} chat={chat} /> : <Review decision={ed.decision} onEdit={ed.edit} />}
     </>
   );
 }
