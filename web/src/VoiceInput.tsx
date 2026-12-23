@@ -31,6 +31,7 @@ export function VoiceInput({ onAudio, disabled }: { onAudio: (audio: Blob, name:
       <div className="flex flex-wrap items-center gap-3">
         <button className="btn" disabled={disabled || sending} onClick={() => void mic.start()}><span className="size-2.5 rounded-full bg-bad" aria-hidden />Talk instead</button>
         <button className="btn" disabled={disabled || sending} onClick={() => picker.current?.click()}>Add a voice memo</button>
+        {!disabled && !sending && <span className="text-sm text-soft [@media(hover:none)]:hidden">or drop the file anywhere on this page</span>}
         <input ref={picker} type="file" hidden aria-label="Voice memo file" accept="audio/*,.m4a,.mp3,.wav,.ogg,.opus,.aac,.flac,.webm,.mp4,.3gp,.amr,.caf"
           onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void send(f, f.name, false); }} />
         {sending && <span className="text-sm text-soft" role="status">Adding your recording…</span>}

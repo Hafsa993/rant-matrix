@@ -9,8 +9,12 @@ export function App() {
   const [path, setPath] = useState(location.hash.slice(1) || "/");
   useEffect(() => {
     const on = () => { setPath(location.hash.slice(1) || "/"); window.scrollTo(0, 0); };
+    // A file dropped in the wrong place must not make the browser leave the app to open it.
+    const stay = (e: DragEvent) => { if (e.dataTransfer?.types.includes("Files")) e.preventDefault(); };
     addEventListener("hashchange", on);
-    return () => removeEventListener("hashchange", on);
+    addEventListener("dragover", stay);
+    addEventListener("drop", stay);
+    return () => { removeEventListener("hashchange", on); removeEventListener("dragover", stay); removeEventListener("drop", stay); };
   }, []);
   const [, section, id] = path.split("/");
   return (

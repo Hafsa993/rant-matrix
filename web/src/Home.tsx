@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { RantView, Status } from "../../shared/api.ts";
 import { api } from "./api.ts";
 import { go } from "./App.tsx";
+import { DropArea } from "./DropArea.tsx";
 
 export const active = (r: RantView | null) => r?.job?.state === "queued" || r?.job?.state === "running";
 
@@ -34,6 +35,8 @@ export function Home() {
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
   const [query, setQuery] = useState("");
+  const [refused, setRefused] = useState<string[]>([]);
+  const [restarts, setRestarts] = useState(0);
   const load = useCallback(async () => {
     try {
       const next = await api.rants();
@@ -46,13 +49,26 @@ export function Home() {
       return true;
     }
   }, []);
-  usePoll(load);
+  usePoll(load, restarts);
+  /** Each recording becomes its own rant. One on its own is opened; several stay in the list. */
+  const drop = async (files: File[]) => {
+    setRefused([]);
+    const problems: string[] = [];
+    let last = "";
+    for (const f of files) {
+      try { last = (await api.addAudio(f, f.name, false)).id; } catch (e) { problems.push(`${f.name}: ${(e as Error).message}`); }
+    }
+    if (files.length === 1 && last) return go(`/rant/${last}`);
+    setRefused(problems);
+    setRestarts((n) => n + 1);
+  };
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = (rants ?? []).filter((r) => { const all = `${r.title ?? ""} ${r.text}`.toLowerCase(); return words.every((w) => all.includes(w)); });
 
   return (
-    <main className="page pt-4 pb-16 sm:pt-8">
+    <DropArea className="page min-h-[80vh] pt-4 pb-16 sm:pt-8" onFiles={(files) => void drop(files)}>
       {error && <p role="alert" className="note mb-5 text-bad">{error}</p>}
+      {refused.map((r) => <p key={r} role="alert" className="note mb-5 text-bad">{r}</p>)}
       {rants?.length === 0 && (
         <section className="grid items-center gap-x-16 gap-y-12 py-4 lg:grid-cols-[5fr_6fr] lg:py-12">
           <div>
@@ -89,13 +105,14 @@ export function Home() {
       )}
       {status?.inbox && status.voice && (
         <section className="mt-14 max-w-prose text-sm text-soft" aria-label="Phone recordings">
-          <h2 className="head text-ink">Voice memos from your phone</h2>
-          <p className="mt-1">Send them to this folder and they show up here:</p>
+          <h2 className="head text-ink">Voice memos</h2>
+          <p className="mt-1 [@media(hover:none)]:hidden">Drop recordings anywhere on this page. Each one becomes its own rant.</p>
+          <p className="mt-1">From your phone, send them to this folder and they show up here:</p>
           <p className="mt-1 break-all select-all">{status.inbox.path}</p>
           {status.inbox.problems.map((p) => <p key={p.name} role="alert" className="mt-2 text-bad">{p.name}: {p.reason}</p>)}
         </section>
       )}
-    </main>
+    </DropArea>
   );
 }
 

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { RantView, Status } from "../../shared/api.ts";
 import { api } from "./api.ts";
 import { go } from "./App.tsx";
+import { Crisis } from "./Crisis.tsx";
+import { DropArea } from "./DropArea.tsx";
 import { active, usePoll } from "./Home.tsx";
 import { VoiceInput } from "./VoiceInput.tsx";
 
@@ -11,7 +13,6 @@ export function RantScreen({ id }: { id?: string }) {
   const [rant, setRant] = useState<RantView | null>(null);
   const [text, setText] = useState(() => (id ? "" : localStorage.getItem(DRAFT) ?? ""));
   const [status, setStatus] = useState<Status | null>(null);
-  const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [restarts, setRestarts] = useState(0);
@@ -72,12 +73,10 @@ export function RantScreen({ id }: { id?: string }) {
     setRestarts((n) => n + 1);
     if (!id) go(`/rant/${r.id}`);
   };
-  const drop = (e: React.DragEvent) => {
-    const file = e.dataTransfer.files[0];
-    if (!file) return;
-    e.preventDefault();
-    setDragging(false);
-    addAudio(file, file.name, false).catch((x: Error) => setError(x.message));
+  const drop = ([file, ...more]: File[]) => {
+    if (more.length) return setError("One at a time here. To add several, drop them on the home page.");
+    setError(null);
+    addAudio(file!, file!.name, false).catch((x: Error) => setError(x.message));
   };
   const model = status?.model ?? "ready";
   const crisis = rant?.outcome === "crisis";
@@ -86,11 +85,7 @@ export function RantScreen({ id }: { id?: string }) {
   if (active(rant)) return <Working rant={rant!} onCancel={() => api.cancel(rant!.job!.id).then(load, load)} />;
 
   return (
-    <main
-      className={`page pt-4 pb-16 sm:pt-8 ${dragging ? "bg-wash" : ""}`}
-      onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDragging(true); } }}
-      onDragLeave={() => setDragging(false)} onDrop={drop}
-    >
+    <DropArea className="page pt-4 pb-16 sm:pt-8" onFiles={drop}>
       <div className="grid max-w-[52rem] gap-5">
       {crisis && <Crisis />}
       {rant?.outcome === "no-decision" && (
@@ -122,7 +117,7 @@ export function RantScreen({ id }: { id?: string }) {
       </div>
       {rant?.decisionId && <p className="text-sm text-soft">Reading it again keeps everything you changed yourself.</p>}
       </div>
-    </main>
+    </DropArea>
   );
 }
 
@@ -138,16 +133,5 @@ function Working({ rant, onCancel }: { rant: RantView; onCancel: () => void }) {
       </section>
       <p className="mt-12 max-w-[52rem] text-xl leading-relaxed whitespace-pre-wrap">{rant.text}</p>
     </main>
-  );
-}
-
-function Crisis() {
-  return (
-    <section className="text-lg" role="alert">
-      <h1 className="title">This sounds really heavy. A matrix isn’t what you need right now.</h1>
-      <p className="mt-3">If you might hurt yourself or you’re in danger, call your local emergency number now.</p>
-      <p className="mt-3">You can talk to someone for free. In the US and Canada, call or text <strong>988</strong>. In the UK and Ireland, call Samaritans on <strong>116 123</strong>. Anywhere else, <strong>findahelpline.com</strong> lists local lines.</p>
-      <p className="mt-3">If there’s someone you trust, telling them how you feel today can help too.</p>
-    </section>
   );
 }

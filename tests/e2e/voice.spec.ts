@@ -36,6 +36,47 @@ test("choosing a file adds its words after typed text", async ({ page, rig }) =>
   await expect(box(page)).toHaveValue("Typed first.\nSpoken after. And more.");
 });
 
+/** Drags files over the page and lets go, as from a folder window. Returns whether the browser was kept from opening them. */
+const dropFiles = (page: import("@playwright/test").Page, files: [name: string, words: string][], target = "main") => page.evaluate(async ([files, target]) => {
+  const dataTransfer = new DataTransfer();
+  for (const [name, words] of files) dataTransfer.items.add(new File([words], name));
+  const send = (type: string) => !document.querySelector(target)!.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+  send("dragover");
+  await new Promise((r) => setTimeout(r, 100));
+  const shown = document.body.innerText.includes("Drop your voice memo");
+  return { shown, kept: send("drop") };
+}, [files, target] as const);
+
+test("dropping a file on a rant adds its words", async ({ page, rig }) => {
+  await page.goto(`${rig.url}/#/new`);
+  await expect(page.getByText("or drop the file anywhere on this page")).toBeVisible();
+  await box(page).fill("Typed first.");
+  await dropFiles(page, [["a.m4a", "One."], ["b.m4a", "Two."]]);
+  await expect(page.getByRole("alert")).toContainText("One at a time");
+  expect(await dropFiles(page, [["a.m4a", "Dropped after."]])).toEqual({ shown: true, kept: true });
+  await expect(box(page)).toHaveValue("Typed first.\nDropped after.");
+  await expect(page.getByText("Drop your voice memo")).toHaveCount(0);
+});
+
+test("dropping on the home page: one opens, several are listed", async ({ page, rig }) => {
+  await page.goto(rig.url);
+  await expect(page.getByText("Drop recordings anywhere")).toBeVisible();
+  expect(await dropFiles(page, [["a.m4a", "Just the one."]])).toEqual({ shown: true, kept: true });
+  await expect(box(page)).toHaveValue("Just the one.");
+  await page.goto(`${rig.url}/#/`);
+  await expect(page.getByRole("heading", { name: "Your rants" })).toBeVisible();
+  await dropFiles(page, [["b.m4a", "Second memo."], ["c.m4a", "Third memo."]]);
+  await expect(page.getByRole("link", { name: /Second memo/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Third memo/ })).toBeVisible();
+  expect(rig.store.rants()).toHaveLength(3);
+});
+
+test("a file dropped outside the drop area doesn’t close the app", async ({ page, rig }) => {
+  await page.goto(rig.url);
+  expect(await dropFiles(page, [["a.m4a", "x"]], "header")).toEqual({ shown: false, kept: true });
+  expect(rig.store.rants()).toHaveLength(0);
+});
+
 test("a damaged file says so and can be retried; a wrong type is refused", async ({ page, rig }) => {
   test.info().annotations.push({ type: "note", description: "400 responses are logged by the browser" });
   await page.goto(`${rig.url}/#/new`);
@@ -88,6 +129,13 @@ test.describe("when things go wrong", () => {
     await expect(page.getByRole("alert")).toContainText("microphone is blocked");
     await box(page).fill("typing");
     await expect(page.getByRole("button", { name: "Build my matrix" })).toBeEnabled();
+  });
+  test("dropping a mix keeps the good ones and names the bad one", async ({ page, rig }) => {
+    await page.goto(rig.url);
+    await expect(page.getByText("Drop recordings anywhere")).toBeVisible();
+    await dropFiles(page, [["notes.pdf", "x"], ["b.m4a", "Good memo."]]);
+    await expect(page.getByRole("alert")).toContainText("notes.pdf: That file type isn’t supported");
+    await expect(page.getByRole("link", { name: /Good memo/ })).toBeVisible();
   });
   test("a file of the wrong type is refused", async ({ page, rig }) => {
     await page.goto(`${rig.url}/#/new`);
