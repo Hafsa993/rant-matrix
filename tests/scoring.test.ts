@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { applyEdit } from "../shared/edits.ts";
 import { tippingText, verdict } from "../shared/explain.ts";
 import { sampleDecision } from "../shared/sample.ts";
-import { drivers, rank, tippingPoints } from "../shared/scoring.ts";
+import { drivers, parts, rank, tippingPoints } from "../shared/scoring.ts";
 import type { Decision, ScoreValue } from "../shared/types.ts";
 import { make } from "./helpers.ts";
 
@@ -28,6 +28,23 @@ describe("weighted score", () => {
   it("ignores factors with weight 0", () => {
     const r = by(make([5, 0], [[4, null], [1, 1]]), "o0");
     expect([r.score, r.low, r.high]).toEqual([4, 4, 4]);
+  });
+});
+
+describe("what a bar is made of", () => {
+  it("adds up to the score for every option", () => {
+    const cell = fc.constantFrom<ScoreValue | null>(null, 1, 2, 3, 4, 5);
+    fc.assert(fc.property(fc.array(fc.tuple(fc.integer({ min: 0, max: 10 }), cell, cell), { minLength: 1, maxLength: 6 }), (rows) => {
+      const d = make(rows.map((r) => r[0]), [rows.map((r) => r[1]), rows.map((r) => r[2])]);
+      for (const r of rank(d).ranked) {
+        const sum = parts(d, r.optionId).reduce((n, p) => n + p.size, 0);
+        expect(sum).toBeCloseTo(r.score === null ? 0 : ((r.score - 1) / 4) * 100);
+      }
+    }));
+  });
+  it("marks unknowns and leaves out what adds nothing", () => {
+    const d = make([5, 5, 0], [[1, null, 5], [3, 3, 3]]);
+    expect(parts(d, "o0")).toEqual([{ factorId: "f1", name: expect.any(String), known: false, size: 25 }]);
   });
 });
 

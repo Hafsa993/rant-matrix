@@ -35,3 +35,27 @@ for (const width of [375, 1280])
     await expect(page.getByRole("list", { name: "Your rants" })).toBeVisible();
     await check("home");
   });
+
+for (const width of [390, 1280])
+  test(`"why" brings your words into view at ${width}px`, async ({ page, rig }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(rig.url);
+    await page.getByRole("button", { name: "See an example" }).click();
+    const why = page.getByRole("button", { name: "Why: Northwind offer, Commute" });
+    await why.click();
+    await expect(page.locator("mark")).toHaveText("But the commute is over an hour each way and I hate that.");
+    await expect(page.locator("mark")).toBeInViewport({ ratio: 1 });
+    if (width === 390) await page.getByRole("button", { name: "Back to the matrix" }).click();
+    await expect(why).toBeInViewport();
+  });
+
+test("a phone shows every option without sideways scrolling", async ({ page, rig }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto(rig.url);
+  await page.getByRole("button", { name: "See an example" }).click();
+  for (const o of ["Northwind offer", "Stay put", "Go freelance"]) {
+    const box = (await page.getByLabel(`${o}: Pay`).boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(360);
+  }
+});

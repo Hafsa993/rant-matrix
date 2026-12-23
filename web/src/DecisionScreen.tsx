@@ -22,10 +22,10 @@ export function DecisionScreen({ id }: { id: string }) {
   }, [id]);
 
   const ed = editor.current;
-  if (!ed) return <main className="mx-auto max-w-3xl p-8">{error ? <p role="alert">{error}</p> : <p className="text-soft">Opening…</p>}</main>;
+  if (!ed) return <main className="page py-8">{error ? <p role="alert">{error}</p> : <p className="text-soft">Opening…</p>}</main>;
   return (
     <>
-      <div className="mx-auto flex max-w-6xl items-center gap-4 px-4 pt-4 text-sm sm:px-8">
+      <div className="page flex items-center gap-4 text-sm">
         <a className="link" href={`#/rant/${rantId}`}>Open the rant</a>
         <span className="text-soft" role="status">{ed.error ? "" : ed.unsaved ? "Saving…" : "Saved"}</span>
         {ed.error && <span role="alert" className="text-bad">Not saved: {ed.error} <button className="link" onClick={() => void ed.flush()}>Try again</button></span>}

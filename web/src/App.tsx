@@ -15,10 +15,10 @@ export function App() {
   const [, section, id] = path.split("/");
   return (
     <>
-      <header className="border-b border-line">
-        <nav className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-8">
-          <a href="#/" className="font-bold">Rant Matrix</a>
-          <a href="#/new" className="btn">New rant</a>
+      <header>
+        <nav className="page flex min-h-18 items-center justify-between">
+          <a href="#/" className="font-display text-xl"><span className="font-light">Rant</span> <span className="font-bold">Matrix</span></a>
+          {section !== "new" && <a href="#/new" className="btn">New rant</a>}
         </nav>
       </header>
       {section === "new" ? <RantScreen key="new" />

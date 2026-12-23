@@ -98,6 +98,9 @@ export const sets = {
     tests: { [S]: "tests/scoring.test.ts", [D]: "tests/edits.test.ts" },
     mutations: [
       [S, "NEUTRAL = 3", "NEUTRAL = 2"],
+      [S, "(value ?? NEUTRAL) - 1", "(value ?? 1) - 1"],
+      [S, "known: value !== null", "known: true"],
+      [S, "size > 0 ?", "true ?"],
       [S, "CLOSE_GAP = 0.25", "CLOSE_GAP = 0.3"],
       [S, "FAIL_AT = 2", "FAIL_AT = 1"],
       [S, "low: avg(1)", "low: avg(2)"],

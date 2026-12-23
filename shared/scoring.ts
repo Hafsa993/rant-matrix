@@ -165,6 +165,19 @@ export function tippingPoints(d: Decision): TippingPoint[] {
   return found.sort((a, b) => Math.abs(a.at - a.from) - Math.abs(b.at - b.from));
 }
 
+export interface Part { factorId: string; name: string; known: boolean; /** Percent of a perfect bar. */ size: number }
+
+/** What an option's bar is made of. The sizes add up to the bar: 0 at a score of 1, 100 at a score of 5. */
+export function parts(d: Decision, optionId: string): Part[] {
+  const get = scoreLookup(d);
+  const total = d.factors.reduce((n, f) => n + f.weight, 0);
+  return d.factors.flatMap((f) => {
+    const value = get(optionId, f.id);
+    const size = total ? (100 * f.weight * ((value ?? NEUTRAL) - 1)) / 4 / total : 0;
+    return size > 0 ? [{ factorId: f.id, name: f.name, known: value !== null, size }] : [];
+  });
+}
+
 /** What separates the leader from the runner-up. The points add up to the gap. */
 export function drivers(d: Decision): Driver[] {
   const { leader, runnerUp } = rank(d);

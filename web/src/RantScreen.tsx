@@ -81,26 +81,27 @@ export function RantScreen({ id }: { id?: string }) {
   };
   const model = status?.model ?? "ready";
 
-  if (id && !rant) return <main className="mx-auto max-w-3xl p-8">{error ? <p role="alert">{error}</p> : <p className="text-soft">Opening…</p>}</main>;
+  if (id && !rant) return <main className="page py-8">{error ? <p role="alert">{error}</p> : <p className="text-soft">Opening…</p>}</main>;
   if (active(rant)) return <Working rant={rant!} onCancel={() => api.cancel(rant!.job!.id).then(load, load)} />;
 
   return (
     <main
-      className={`mx-auto grid max-w-3xl gap-4 rounded-lg p-4 sm:p-8 ${dragging ? "outline-2 outline-accent outline-dashed" : ""}`}
+      className={`page pt-4 pb-16 sm:pt-8 ${dragging ? "bg-wash" : ""}`}
       onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDragging(true); } }}
       onDragLeave={() => setDragging(false)} onDrop={drop}
     >
+      <div className="grid max-w-[52rem] gap-5">
       {rant?.outcome === "crisis" && <Crisis />}
       {rant?.outcome === "no-decision" && (
-        <p className="panel" role="status">This sounds more like letting off steam than a choice, and that’s fine. If there is a decision in here, add a line about what you’re choosing between.</p>
+        <p className="note" role="status">This sounds more like letting off steam than a choice, and that’s fine. If there is a decision in here, add a line about what you’re choosing between.</p>
       )}
-      {rant?.job?.state === "failed" && <p className="panel text-bad" role="alert">{rant.job.error} {rant.hasAudio
+      {rant?.job?.state === "failed" && <p className="note text-bad" role="alert">{rant.job.error} {rant.hasAudio
         ? <button className="link" onClick={() => act((r) => api.transcribe(r.id))}>Try the recording again</button>
         : "Your rant is saved."}</p>}
-      {error && <p className="panel text-bad" role="alert">{error}</p>}
-      <label className="text-xl font-bold" htmlFor="rant">What’s going round in your head?</label>
+      {error && <p className="note text-bad" role="alert">{error}</p>}
+      <label className="title" htmlFor="rant">What’s going round in your head?</label>
       <textarea
-        id="rant" className="field min-h-72 p-4! text-lg leading-relaxed" value={text} autoFocus={!id}
+        id="rant" className="writing mt-2 min-h-[42vh] w-full resize-y border-y border-ink bg-transparent py-5 text-xl leading-relaxed placeholder:text-soft" value={text} autoFocus={!id}
         placeholder="Just start. Order doesn’t matter, and you can change your mind halfway."
         onChange={(e) => setText(e.target.value)}
       />
@@ -116,9 +117,10 @@ export function RantScreen({ id }: { id?: string }) {
         <button className="btn-main" disabled={busy || !text.trim()} onClick={() => act((r) => api.analyze(r.id))}>{rant?.decisionId ? "Read it again" : "Build my matrix"}</button>
         {rant?.decisionId ? <a className="btn" href={`#/decision/${rant.decisionId}`}>Back to the matrix</a>
           : <button className="btn" disabled={busy || !text.trim()} onClick={() => act((r) => api.blank(r.id))}>Fill it in by hand</button>}
-        {id && <button className="link ml-auto" onClick={() => confirm("Delete this rant and its matrix? This can’t be undone.") && api.deleteRant(id).then(() => go("/"), (e: Error) => setError(e.message))}>Delete</button>}
+        {id && <button className="quiet ml-auto" onClick={() => confirm("Delete this rant and its matrix? This can’t be undone.") && api.deleteRant(id).then(() => go("/"), (e: Error) => setError(e.message))}>Delete</button>}
       </div>
       {rant?.decisionId && <p className="text-sm text-soft">Reading it again keeps everything you changed yourself.</p>}
+      </div>
     </main>
   );
 }
@@ -126,22 +128,22 @@ export function RantScreen({ id }: { id?: string }) {
 function Working({ rant, onCancel }: { rant: RantView; onCancel: () => void }) {
   const job = rant.job!;
   return (
-    <main className="mx-auto max-w-3xl p-4 sm:p-8">
-      <section className="panel" aria-label="Progress">
-        <h1 className="text-2xl font-bold" aria-live="polite">{job.state === "queued" ? "Waiting for the one before it" : `${job.label}…`}</h1>
-        <progress className="mt-4 h-2 w-full accent-accent" aria-label="Progress" max={job.total || 1} {...(job.total ? { value: job.done } : {})} />
-        <p className="mt-3 text-soft">This runs on your computer and can take a few minutes. You can leave this page; it carries on.</p>
+    <main className="page max-w-[82rem] pt-4 pb-16 sm:pt-8">
+      <section className="max-w-[52rem]" aria-label="Progress">
+        <h1 className="title" aria-live="polite">{job.state === "queued" ? "Waiting for the one before it" : `${job.label}…`}</h1>
+        <progress className="bar mt-8 h-3 w-full" aria-label="Progress" max={job.total || 1} {...(job.total ? { value: job.done } : {})} />
+        <p className="mt-4 text-soft">This runs on your computer and can take a few minutes. You can leave this page; it carries on.</p>
         <button className="btn mt-4" onClick={onCancel}>Cancel</button>
       </section>
-      <p className="mt-5 whitespace-pre-wrap text-soft">{rant.text}</p>
+      <p className="mt-12 max-w-[52rem] text-xl leading-relaxed whitespace-pre-wrap">{rant.text}</p>
     </main>
   );
 }
 
 function Crisis() {
   return (
-    <section className="panel border-accent! text-lg" role="alert">
-      <h1 className="text-2xl font-bold">This sounds really heavy. A matrix isn’t what you need right now.</h1>
+    <section className="border-y-2 border-ink py-6 text-lg" role="alert">
+      <h1 className="title text-3xl!">This sounds really heavy. A matrix isn’t what you need right now.</h1>
       <p className="mt-3">If you might hurt yourself or you’re in danger, call your local emergency number now.</p>
       <p className="mt-3">You can talk to someone for free. In the US and Canada, call or text <strong>988</strong>. In the UK and Ireland, call Samaritans on <strong>116 123</strong>. Anywhere else, <strong>findahelpline.com</strong> lists local lines.</p>
       <p className="mt-3">If there’s someone you trust, telling them how you feel today can help too.</p>

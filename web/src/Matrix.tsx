@@ -1,7 +1,7 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { Edit } from "../../shared/edits.ts";
 import { tippingText, verdict } from "../../shared/explain.ts";
-import { drivers, rank, tippingPoints } from "../../shared/scoring.ts";
+import { drivers, parts, rank, tippingPoints, type Part, type RankedOption } from "../../shared/scoring.ts";
 import type { Decision, Origin, ScoreValue } from "../../shared/types.ts";
 import { EditableText } from "./EditableText.tsx";
 
@@ -12,123 +12,142 @@ interface Props { decision: Decision; onEdit: (e: Edit) => void }
 
 export function Matrix({ decision: d, onEdit }: Props) {
   const [source, setSource] = useState<Source | null>(null);
+  const words = useRef<HTMLElement>(null);
+  const asked = useRef<Element | null>(null);
   const ranking = useMemo(() => rank(d), [d]);
   const tips = useMemo(() => tippingPoints(d), [d]);
   const why = useMemo(() => drivers(d), [d]);
   const { headline, detail } = verdict(ranking);
 
-  return (
-    <main className="mx-auto grid max-w-6xl gap-5 p-4 sm:p-8">
-      <EditableText value={d.title} label="Decision title" onSave={(title) => onEdit({ type: "title", title })} className="text-lg font-semibold" />
+  const show = (s: Source) => {
+    setSource(s);
+    asked.current = document.activeElement;
+    // On narrow screens your words are further down the page.
+    requestAnimationFrame(() => (words.current?.querySelector("mark") ?? words.current)?.scrollIntoView?.({ block: "nearest" }));
+  };
+  const most = Math.max(...why.map((x) => Math.abs(x.points)));
 
-      <section className="panel grid gap-6 md:grid-cols-2" aria-label="Result">
+  return (
+    <main className="page grid gap-12 pt-6 pb-16">
+      <section aria-label="Result">
+        <EditableText value={d.title} label="Decision title" onSave={(title) => onEdit({ type: "title", title })} className="text-lg text-soft" />
         <div aria-live="polite">
-          <h1 className="text-3xl leading-tight font-bold text-balance">{headline}</h1>
-          <p className="mt-2 text-soft">{detail}</p>
+          <h1 className="title mt-1 sm:text-6xl!">{headline}</h1>
+          <p className="mt-3 text-lg text-soft">{detail}</p>
         </div>
-        <ol className="grid content-start gap-3" aria-label="Ranking">
-          {ranking.ranked.map((r) => <RankRow key={r.optionId} row={r} />)}
+        <ol className="mt-8 grid gap-4" aria-label="Ranking">
+          {ranking.ranked.map((r) => <RankRow key={r.optionId} row={r} made={parts(d, r.optionId)} lead={r === ranking.leader} />)}
         </ol>
       </section>
 
-      <section className="panel overflow-x-auto p-0!" aria-label="Decision matrix">
-        <table className="w-full min-w-[640px] border-collapse text-left">
-          <thead>
-            <tr className="border-b border-line align-bottom">
-              <th scope="col" className="w-72 p-3 text-sm font-medium text-soft">What matters, and how much</th>
-              {d.options.map((o) => (
-                <th key={o.id} scope="col" className="min-w-36 p-3">
-                  <EditableText value={o.name} label={`Option name: ${o.name}`} onSave={(name) => onEdit({ type: "rename-option", id: o.id, name })} className="font-semibold" />
-                  <span className="flex gap-3 px-1 font-normal">
-                    <Why item={{ label: o.name, ...o }} onShow={setSource} />
-                    <button className="link" aria-label={`Remove option ${o.name}`} onClick={() => onEdit({ type: "remove-option", id: o.id })}>Remove</button>
-                  </span>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {d.factors.map((f) => (
-              <tr key={f.id} className="border-b border-line align-top last:border-0">
-                <th scope="row" className="p-3 font-normal">
-                  <EditableText value={f.name} label={`Factor name: ${f.name}`} onSave={(name) => onEdit({ type: "rename-factor", id: f.id, name })} className="font-semibold" />
-                  <span className="mt-1 flex items-center gap-2 px-1">
-                    <input
-                      type="range" min={0} max={10} step={1} value={f.weight} className="min-w-0 flex-1"
-                      aria-label={`Weight of ${f.name}`}
-                      onChange={(e) => onEdit({ type: "weight", factorId: f.id, weight: Number(e.target.value) })}
-                    />
-                    <output className="w-6 text-right font-semibold tabular-nums">{f.weight}</output>
-                  </span>
-                  <span className="mt-1 flex flex-wrap items-center gap-x-3 px-1 text-sm">
-                    <label className="flex cursor-pointer items-center gap-1.5">
-                      <input type="checkbox" checked={f.dealbreaker} aria-label={`${f.name} is a must-have`} onChange={(e) => onEdit({ type: "dealbreaker", factorId: f.id, on: e.target.checked })} />
-                      Must-have
-                    </label>
-                    <Why item={{ label: f.name, ...f }} onShow={setSource} />
-                    <button className="link" aria-label={`Remove factor ${f.name}`} onClick={() => onEdit({ type: "remove-factor", id: f.id })}>Remove</button>
-                  </span>
-                </th>
-                {d.options.map((o) => {
-                  const s = d.scores.find((x) => x.optionId === o.id && x.factorId === f.id);
-                  const v = s?.value ?? null;
-                  return (
-                    <td key={o.id} className="p-3">
-                      <select
-                        className="score w-full cursor-pointer rounded-md px-2 py-2 font-medium" data-v={v ?? "?"}
-                        aria-label={`${o.name}: ${f.name}`} value={v ?? ""}
-                        onChange={(e) => onEdit({ type: "score", optionId: o.id, factorId: f.id, value: e.target.value ? (Number(e.target.value) as ScoreValue) : null })}
-                      >
-                        <option value="">Unknown</option>
-                        {SCORE_WORDS.map((w, i) => <option key={w} value={i + 1}>{i + 1}, {w}</option>)}
-                      </select>
-                      {s && v !== null && <span className="mt-1 block px-1"><Why item={{ label: `${o.name}, ${f.name}`, ...s }} onShow={setSource} /></span>}
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
+      <div className="grid items-start gap-x-12 gap-y-12 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <section aria-label="Decision matrix">
+          <div className="overflow-x-auto">
+            <table className="grid-table w-full border-collapse text-left">
+              <thead>
+                <tr className="border-b border-ink align-bottom">
+                  <th scope="col" className="w-64 pr-6 pb-3 text-sm font-normal text-soft">What matters, and how much</th>
+                  {d.options.map((o) => (
+                    <th key={o.id} scope="col" className="min-w-32 px-1 pb-3 font-normal">
+                      <EditableText value={o.name} label={`Option name: ${o.name}`} onSave={(name) => onEdit({ type: "rename-option", id: o.id, name })} className="font-display text-lg leading-tight font-semibold" />
+                      <span className="flex gap-3">
+                        <Why item={{ label: o.name, ...o }} onShow={show} />
+                        <button className="quiet on-row" aria-label={`Remove option ${o.name}`} onClick={() => onEdit({ type: "remove-option", id: o.id })}>Remove</button>
+                      </span>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {d.factors.map((f) => (
+                  <tr key={f.id} className="border-b border-line align-top">
+                    <th scope="row" className="py-4 pr-6 font-normal">
+                      <EditableText
+                        value={f.name} label={`Factor name: ${f.name}`} onSave={(name) => onEdit({ type: "rename-factor", id: f.id, name })}
+                        className="heft font-display leading-tight" style={{ fontSize: `${1 + f.weight * 0.075}rem`, fontWeight: 300 + f.weight * 40 }}
+                      />
+                      <span className="mt-1 flex items-center gap-3">
+                        <input
+                          type="range" min={0} max={10} step={1} value={f.weight} className="weight min-w-0 flex-1" style={{ "--at": `${f.weight * 10}%` } as React.CSSProperties}
+                          aria-label={`Weight of ${f.name}`}
+                          onChange={(e) => onEdit({ type: "weight", factorId: f.id, weight: Number(e.target.value) })}
+                        />
+                        <output className="w-6 text-right font-display text-lg font-semibold tabular-nums">{f.weight}</output>
+                      </span>
+                      <span className="mt-1 flex flex-wrap items-center gap-x-4 text-sm">
+                        <label className="flex cursor-pointer items-center gap-1.5">
+                          <input type="checkbox" checked={f.dealbreaker} aria-label={`${f.name} is a must-have`} onChange={(e) => onEdit({ type: "dealbreaker", factorId: f.id, on: e.target.checked })} />
+                          Must-have
+                        </label>
+                        <Why item={{ label: f.name, ...f }} onShow={show} />
+                        <button className="quiet on-row" aria-label={`Remove factor ${f.name}`} onClick={() => onEdit({ type: "remove-factor", id: f.id })}>Remove</button>
+                      </span>
+                    </th>
+                    {d.options.map((o) => {
+                      const s = d.scores.find((x) => x.optionId === o.id && x.factorId === f.id);
+                      const v = s?.value ?? null;
+                      return (
+                        <td key={o.id} className="px-1 py-1 md:py-4" data-option={o.name}>
+                          <select
+                            className="score h-11 w-full cursor-pointer rounded-[2px] px-3 md:h-14" data-v={v ?? "?"}
+                            aria-label={`${o.name}: ${f.name}`} value={v ?? ""}
+                            onChange={(e) => onEdit({ type: "score", optionId: o.id, factorId: f.id, value: e.target.value ? (Number(e.target.value) as ScoreValue) : null })}
+                          >
+                            <option value="">Unknown</option>
+                            {SCORE_WORDS.map((w, i) => <option key={w} value={i + 1}>{i + 1}, {w}</option>)}
+                          </select>
+                          {s && v !== null && <span className="md:mt-1 md:block"><Why item={{ label: `${o.name}, ${f.name}`, ...s }} onShow={show} /></span>}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="mt-6 grid gap-x-10 gap-y-3 sm:grid-cols-2">
+            <AddItem label="Add a factor" onAdd={(name) => onEdit({ type: "add-factor", id: crypto.randomUUID(), name })} />
+            <AddItem label="Add an option" onAdd={(name) => onEdit({ type: "add-option", id: crypto.randomUUID(), name })} />
+          </div>
+        </section>
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        <AddItem label="Add an option" onAdd={(name) => onEdit({ type: "add-option", id: crypto.randomUUID(), name })} />
-        <AddItem label="Add a factor" onAdd={(name) => onEdit({ type: "add-factor", id: crypto.randomUUID(), name })} />
+        <section ref={words} className="lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto" aria-label="Your words">
+          <h2 className="head">Your words</h2>
+          <p className="mt-1 text-sm text-soft" aria-live="polite">{sourceText(source)}</p>
+          {source && <button className="link mt-2 lg:hidden" onClick={() => asked.current?.scrollIntoView({ block: "center" })}>Back to the matrix</button>}
+          <p className="mt-4 leading-relaxed whitespace-pre-wrap">
+            {d.sentences.map((s, i) => <span key={i}>{source?.evidence.includes(i) ? <mark className="scroll-my-28">{s}</mark> : s} </span>)}
+          </p>
+        </section>
       </div>
 
-      <div className="grid items-start gap-5 md:grid-cols-2">
-        <section className="panel" aria-label="What would change it">
-          <h2 className="font-semibold">What would change it</h2>
+      <div className="grid items-start gap-x-16 gap-y-10 border-t border-ink pt-8 md:grid-cols-2">
+        <section aria-label="What would change it">
+          <h2 className="head">What would change it</h2>
           {tips.length ? (
-            <ul className="mt-2 grid gap-1.5">
+            <ul className="mt-3 grid gap-2">
               {tips.map((t) => <li key={t.factorId + t.direction}>{tippingText(t)} <span className="text-soft">(now {t.from})</span></li>)}
             </ul>
           ) : (
-            <p className="mt-2 text-soft">{ranking.gap ? "No single slider changes the winner." : "Nothing to show until one option is ahead."}</p>
-          )}
-          {why.length > 0 && ranking.gap! > 0 && (
-            <>
-              <h2 className="mt-5 font-semibold">{ranking.leader!.name} against {ranking.runnerUp!.name}</h2>
-              <ul className="mt-2 grid gap-1.5" aria-label="Drivers">
-                {why.map((x) => (
-                  <li key={x.factorId} className="flex justify-between gap-4">
-                    <span>{x.factorName}</span>
-                    <span className="tabular-nums text-soft">{x.points > 0 ? ranking.leader!.name : ranking.runnerUp!.name} +{Math.abs(x.points).toFixed(2)}</span>
-                  </li>
-                ))}
-              </ul>
-            </>
+            <p className="mt-3 text-soft">{ranking.gap ? "No single slider changes the winner." : "Nothing to show until one option is ahead."}</p>
           )}
         </section>
-
-        <section className="panel" aria-label="Your words">
-          <h2 className="font-semibold">Your words</h2>
-          <p className="mt-1 text-sm text-soft" aria-live="polite">{sourceText(source)}</p>
-          <p className="mt-3 leading-relaxed whitespace-pre-wrap">
-            {d.sentences.map((s, i) => <span key={i}>{source?.evidence.includes(i) ? <mark>{s}</mark> : s} </span>)}
-          </p>
-        </section>
+        {why.length > 0 && ranking.gap! > 0 && (
+          <section aria-label="Head to head">
+            <h2 className="head">{ranking.leader!.name} against {ranking.runnerUp!.name}</h2>
+            <ul className="mt-3 grid gap-2" aria-label="Drivers">
+              {why.map((x) => (
+                <li key={x.factorId} className="grid grid-cols-[8rem_minmax(0,1fr)] items-center gap-4">
+                  <span>{x.factorName}</span>
+                  <span className="flex items-center gap-3 text-sm">
+                    <span aria-hidden className={`grow-bar h-4 shrink-0 ${x.points > 0 ? "bg-mark" : "bg-bar"}`} style={{ width: `${(45 * Math.abs(x.points)) / most}%` }} />
+                    <span className="tabular-nums">{x.points > 0 ? ranking.leader!.name : ranking.runnerUp!.name} +{Math.abs(x.points).toFixed(2)}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </div>
     </main>
   );
@@ -143,33 +162,34 @@ function sourceText(s: Source | null) {
 function Why({ item, onShow }: { item: Source; onShow: (s: Source) => void }) {
   const guess = item.origin === "ai" && item.evidence.length === 0;
   return (
-    <button className="link" aria-label={`Why: ${item.label}`} onClick={() => onShow({ label: item.label, evidence: item.evidence, origin: item.origin })}>
+    <button className="quiet" aria-label={`Why: ${item.label}`} onClick={() => onShow({ label: item.label, evidence: item.evidence, origin: item.origin })}>
       {guess ? "guess" : "why"}
     </button>
   );
 }
 
-function RankRow({ row }: { row: ReturnType<typeof rank>["ranked"][number] }) {
+function RankRow({ row, made, lead }: { row: RankedOption; made: Part[]; lead: boolean }) {
   const out = row.failed.length > 0;
-  const pct = (n: number) => `${((n - 1) / 4) * 100}%`;
+  const range = row.score !== null && row.high! - row.low! > 0.01;
   return (
-    <li className={out ? "opacity-70" : ""}>
-      <span className="flex justify-between gap-3">
-        <span className={out ? "line-through" : "font-semibold"}>{row.name}</span>
-        <span className="tabular-nums">{row.score === null ? "–" : row.score.toFixed(1)}</span>
+    <li className="grid items-center gap-x-6 gap-y-1 grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[13rem_minmax(0,1fr)_3.5rem]">
+      <span className={`font-display text-xl leading-tight ${out ? "text-soft line-through" : lead ? "font-bold" : ""}`}>{row.name}</span>
+      <span className="col-span-full row-start-2 flex h-10 bg-wash md:col-span-1 md:row-start-auto" aria-hidden>
+        {row.score !== null && made.map((p) => (
+          <span
+            key={p.factorId} title={p.known ? p.name : `${p.name}: unknown, counted as 3`} style={{ width: `${p.size}%` }}
+            className={`grow-bar flex min-w-0 items-center overflow-hidden border-r border-bg ${out ? "opacity-50" : ""} ${lead ? "lead" : ""} ${!p.known ? "unknown" : lead ? "bg-mark text-on-mark" : "bg-bar"}`}
+          >
+            {p.known && p.size >= 9 && <span className="hidden truncate px-2 text-sm md:block">{p.name}</span>}
+          </span>
+        ))}
       </span>
-      {row.score !== null && (
-        <span className="relative mt-1 block h-2 rounded-full bg-bg" aria-hidden>
-          <span className="absolute inset-y-0 left-0 rounded-full bg-accent" style={{ width: pct(row.score) }} />
-          {row.high! - row.low! > 0.01 && (
-            <span className="absolute -inset-y-1 rounded border border-ink/60" style={{ left: pct(row.low!), width: `${((row.high! - row.low!) / 4) * 100}%` }} />
-          )}
+      <span className="col-start-2 row-start-1 text-right font-display text-2xl font-semibold tabular-nums md:col-start-auto md:row-start-auto">{row.score === null ? "–" : row.score.toFixed(1)}</span>
+      {(out || range) && (
+        <span className="col-span-full text-sm text-soft md:col-start-2 md:col-end-3">
+          {out ? <span className="text-bad">Ruled out: {row.failed.join(", ")}</span> : `Could be ${row.low!.toFixed(1)} to ${row.high!.toFixed(1)} once unknowns are filled in`}
         </span>
       )}
-      <span className="mt-1 block text-sm text-soft">
-        {out ? <span className="text-bad">Ruled out: {row.failed.join(", ")}</span>
-          : row.score !== null && row.high! - row.low! > 0.01 ? `Could be ${row.low!.toFixed(1)} to ${row.high!.toFixed(1)} once unknowns are filled in` : null}
-      </span>
     </li>
   );
 }
@@ -177,7 +197,7 @@ function RankRow({ row }: { row: ReturnType<typeof rank>["ranked"][number] }) {
 export function AddItem({ label, onAdd }: { label: string; onAdd: (name: string) => void }) {
   const [name, setName] = useState("");
   return (
-    <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (name.trim()) { onAdd(name); setName(""); } }}>
+    <form className="flex items-end gap-3" onSubmit={(e) => { e.preventDefault(); if (name.trim()) { onAdd(name); setName(""); } }}>
       <input className="field" aria-label={label} placeholder={label} value={name} onChange={(e) => setName(e.target.value)} />
       <button className="btn" disabled={!name.trim()}>Add</button>
     </form>

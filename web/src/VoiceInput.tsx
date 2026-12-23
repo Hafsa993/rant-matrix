@@ -18,18 +18,18 @@ export function VoiceInput({ onAudio, disabled }: { onAudio: (audio: Blob, name:
 
   if (mic.state !== "idle")
     return (
-      <div className="panel flex flex-wrap items-center gap-3 border-accent!" role="group" aria-label="Recording">
-        <span className={`size-3 rounded-full ${mic.state === "recording" ? "animate-pulse bg-bad motion-reduce:animate-none" : "bg-soft"}`} aria-hidden />
-        <span className="font-semibold" role="status">{mic.state === "recording" ? "Listening" : "Paused"}</span>
-        <span className="tabular-nums text-soft">{clock(mic.seconds)}</span>
-        {mic.state === "recording" ? <button className="btn" onClick={mic.pause}>Pause</button> : <button className="btn" onClick={mic.resume}>Carry on</button>}
-        <button className="btn-main" onClick={mic.stop}>Done talking</button>
+      <div className="flex flex-wrap items-center gap-4 bg-mark px-4 py-3 text-on-mark" role="group" aria-label="Recording">
+        <span className={`size-3 rounded-full ${mic.state === "recording" ? "animate-pulse bg-[#b3261e] motion-reduce:animate-none" : "bg-on-mark/50"}`} aria-hidden />
+        <span className="font-display text-xl font-semibold" role="status">{mic.state === "recording" ? "Listening" : "Paused"}</span>
+        <span className="font-display text-xl tabular-nums">{clock(mic.seconds)}</span>
+        {mic.state === "recording" ? <button className="btn border-on-mark! text-on-mark hover:bg-on-mark/10!" onClick={mic.pause}>Pause</button> : <button className="btn border-on-mark! text-on-mark hover:bg-on-mark/10!" onClick={mic.resume}>Carry on</button>}
+        <button className="btn-main border-on-mark! bg-on-mark! text-white!" onClick={mic.stop}>Done talking</button>
       </div>
     );
   return (
     <div className="grid gap-2">
       <div className="flex flex-wrap items-center gap-3">
-        <button className="btn" disabled={disabled || sending} onClick={() => void mic.start()}>Talk instead</button>
+        <button className="btn" disabled={disabled || sending} onClick={() => void mic.start()}><span className="size-2.5 rounded-full bg-bad" aria-hidden />Talk instead</button>
         <button className="btn" disabled={disabled || sending} onClick={() => picker.current?.click()}>Add a voice memo</button>
         <input ref={picker} type="file" hidden aria-label="Voice memo file" accept="audio/*,.m4a,.mp3,.wav,.ogg,.opus,.aac,.flac,.webm,.mp4,.3gp,.amr,.caf"
           onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void send(f, f.name, false); }} />
