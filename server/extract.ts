@@ -54,7 +54,7 @@ kind: "decision" if they are choosing between things or whether to do something.
 title: the decision as a short question.
 options: each separate course of action they are considering, 1 to 5 words each. Include staying as they are if they mention it as a real possibility. Do not list the same option twice, and leave out options they have already rejected.
 factors: each separate thing that matters to them in choosing, 1 to 3 neutral words each, such as "Pay" or "Commute", never "Better pay". Name the subject, not the problem: "Atmosphere", not "Chaos". Two sides of one subject are one factor: a long drive and a short walk to work are both "Commute". Do not use an option as a factor.
-must_have: true only if they say it is absolutely required or non-negotiable.
+must_have: true only if they say it is absolutely required or non-negotiable. Being their top priority is not enough.
 
 JSON shape: {"kind":"decision","title":"...","options":[{"name":"...","sentences":[0]}],"factors":[{"name":"...","must_have":false,"sentences":[1]}]}
 For "no_decision" or "crisis", return empty lists.`;
