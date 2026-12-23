@@ -6,6 +6,8 @@ import { expect, test } from "./fixture.ts";
 const dir = process.env.SHOTS;
 test.skip(!dir, "only for design reviews");
 
+test.use({ launchOptions: { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] } });
+
 const looks = [
   { name: "light", width: 1280, height: 860, scheme: "light" },
   { name: "dark", width: 1280, height: 860, scheme: "dark" },
@@ -36,8 +38,24 @@ for (const look of looks)
     await page.getByRole("button", { name: "Build my matrix" }).click();
     await expect(page.getByRole("heading", { name: "Did I hear that right?" })).toBeVisible();
     await snap("5-review");
+    await page.goto(`${rig.url}/#/new`);
+    await page.getByRole("button", { name: "Talk instead" }).click();
+    await page.getByText("Listening").waitFor();
+    await snap("7-recording");
+    await page.goto(`${rig.url}/#/`);
+    await page.goto(`${rig.url}/#/new`);
+    await page.getByRole("textbox").fill("Everything is too much and I want to kill myself.");
+    await page.getByRole("button", { name: "Build my matrix" }).click();
+    await page.getByRole("heading", { name: /really heavy/ }).waitFor();
+    await snap("8-crisis");
+    rig.ai.broken = true;
+    await page.goto(`${rig.url}/#/new`);
+    await page.getByRole("textbox").fill("Should I sell the car or keep it another year?");
+    await page.getByRole("button", { name: "Build my matrix" }).click();
+    await page.getByRole("alert").waitFor();
+    await snap("9-failed");
     rig.store.addRant("Should I repaint the kitchen or just live with it", "typed");
     await page.goto(`${rig.url}/#/`);
-    await expect(page.getByRole("listitem")).toHaveCount(3);
+    await expect(page.getByRole("listitem")).toHaveCount(5);
     await snap("6-home");
   });

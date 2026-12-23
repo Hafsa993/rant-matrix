@@ -29,9 +29,9 @@ describe("trial grading", () => {
     const g = grade(gold, { kind: "no-decision", sentences: [] });
     expect([g.kind, g.options.hit, g.scores.hit]).toEqual([false, 1, 0]); // the 1 is "Mazda is absent"
   });
-  it("has 15 rants with unique ids", () => {
-    expect(rants).toHaveLength(15);
-    expect(new Set(rants.map((r) => r.id)).size).toBe(15);
+  it("has 20 rants with unique ids", () => {
+    expect(rants).toHaveLength(20);
+    expect(new Set(rants.map((r) => r.id)).size).toBe(20);
     for (const r of rants) if (!r.kind) expect(r.options!.length).toBeGreaterThanOrEqual(2);
   });
 });

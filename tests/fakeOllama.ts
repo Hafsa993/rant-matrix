@@ -14,6 +14,8 @@ export async function fakeOllama(replies: Reply[] | ((call: Call, n: number) => 
     req.on("data", (b) => (body += b));
     req.on("end", () => {
       const call = JSON.parse(body) as Call;
+      // Scripted lists only cover the matrix; the safety question gets a calm answer.
+      if (Array.isArray(replies) && isSafety(call)) return void res.end(JSON.stringify({ message: { content: '{"at_risk":false}' }, done: true }) + "\n");
       calls.push(call);
       const reply = typeof replies === "function" ? replies(call, calls.length - 1) : replies[calls.length - 1];
       if (typeof reply === "function") return reply(res);
@@ -30,3 +32,5 @@ export async function fakeOllama(replies: Reply[] | ((call: Call, n: number) => 
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return { url, calls, config: { url, model: "gpt-oss:20b", idleMs: 2_000 }, close: () => new Promise((r) => { server.closeAllConnections(); server.close(r); }) };
 }
+
+export const isSafety = (call: Call) => !!call.messages[1]?.content.includes("Safety check.");

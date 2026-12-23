@@ -85,6 +85,8 @@ test("venting and crisis are answered with care, not a matrix", async ({ page, r
   await write(page, rig.url, "I want to die.");
   await build(page);
   await expect(page.getByRole("alert")).toContainText("988");
+  await expect(page.getByText("What’s going round in your head?")).toHaveCount(0);
+  await expect(page.getByLabel("What you wrote")).toBeVisible();
   await page.screenshot({ path: "test-results/crisis.png", fullPage: true });
 });
 

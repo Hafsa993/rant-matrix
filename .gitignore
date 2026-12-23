@@ -13,3 +13,4 @@ coverage/
 trial/results/
 .e2e-dist/
 trial/audio/
+trial/results-before/

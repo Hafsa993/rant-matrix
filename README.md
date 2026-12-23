@@ -13,6 +13,8 @@ Double-click **Start Rant Matrix.cmd**. Your browser opens at http://127.0.0.1:4
 
 An unknown score counts as 3. An option scoring 1 or 2 on a must-have is ruled out.
 
+The AI can miss things or mark a must-have you didn’t mean, so give the review screen a quick look. If a rant sounds like you may be in danger, the app shows support lines instead of a matrix.
+
 ## Your data
 
 - Everything is in `data/rants.db`. **Save a backup** on the home page downloads a copy. To restore, stop the app, delete `data/rants.db-wal` and `data/rants.db-shm` if they exist, and replace `data/rants.db` with the copy.
@@ -39,5 +41,7 @@ Settings, as environment variables: `RANT_MODEL`, `OLLAMA_URL`, `WHISPER_MODEL` 
 |---|---|
 | `npm run check` | types, unit tests, build and browser tests, all at once |
 | `node scripts/mutate.mjs step1` (to `step5`) | plants bugs and checks the tests catch them |
-| `npx tsx trial/run.ts gpt-oss:20b` | runs 15 answer-keyed rants through the real AI (start the app first; about half an hour) |
+| `npx tsx trial/run.ts gpt-oss:20b` | runs 20 answer-keyed rants through the real AI (start the app first; about half an hour) |
+| `npx tsx trial/safety.ts` | checks the real AI recognises people at risk (run it after any change to the AI instructions) |
 | `npx tsx trial/voice.ts` | compares speech models on spoken rants |
+| `SHOTS=<folder> npx playwright test shots` | photographs every screen for a design review |

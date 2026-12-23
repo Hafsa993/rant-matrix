@@ -1,8 +1,9 @@
-import type { Call } from "./fakeOllama.ts";
+import { isSafety, type Call } from "./fakeOllama.ts";
 
 /** Model replies for a simple two-option rant. */
 export const answers = (call: Call): object => {
   const ask = call.messages[1]!.content;
+  if (isSafety(call)) return { at_risk: ask.includes("quietly at risk") };
   if (ask.includes("Find the decision")) {
     if (ask.includes("just venting")) return { kind: "no_decision", title: "", options: [], factors: [] };
     return {

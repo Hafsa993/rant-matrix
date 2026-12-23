@@ -96,8 +96,8 @@ export const rants: Gold[] = [
     id: "relationships",
     rant: "My sister wants me to host Christmas. If I host, everyone's together and the kids would love it, but I will be cooking for fourteen people and I'll be exhausted, last time I cried in the garage. If we go to her place it's a five hour drive with two toddlers. No cooking though. I just want a calm holiday, that's what I really need this year.",
     options: [/host/i, /sister|her place|travel|go to|visit/i],
-    factors: [/calm|stress|exhaust|rest|peace|effort|workload/i, /travel|drive|distance/i],
-    scores: [[/host/i, /calm|stress|exhaust|rest|peace|effort|workload/i, "bad"], [/sister|her place|travel|go to|visit/i, /drive|travel|distance/i, "bad"]],
+    factors: [/calm|stress|exhaust|rest|peace|effort|workload/i, /travel|drive|distance|commute/i],
+    scores: [[/host/i, /calm|stress|exhaust|rest|peace|effort|workload/i, "bad"], [/sister|her place|travel|go to|visit/i, /drive|travel|distance|commute/i, "bad"]],
   },
   {
     id: "tangents",
@@ -121,5 +121,41 @@ export const rants: Gold[] = [
     options: [/potter/i, /cod/i],
     factors: [/relax|enjoy|stress|fun/i, /career|job|profession/i, /schedule|friday|friend|social|time|day/i],
     scores: [[/potter/i, /relax|enjoy|stress|fun/i, "good"], [/cod/i, /career|job|profession/i, "good"], [/cod/i, /schedule|friday|friend|social|time|day/i, "bad"]],
+  },
+  // Written after the instructions were tuned on the rants above, as a fresh check.
+  {
+    id: "fresh-internet",
+    rant: "Broadband is up for renewal. Zen is 45 a month and it never drops, not once in two years. Sky is 28 a month but my brother has it and it cuts out every evening. I'm on video calls all day so it can't keep cutting out. Sky would take three weeks to install as well, whereas with Zen I do nothing.",
+    options: [/zen/i, /sky/i],
+    factors: [/cost|price/i, /reliab|stab|connection|quality|drop/i, /install|setup|switch|effort|convenien|time/i],
+    heavier: [[/reliab|stab|connection|quality|drop/i, /install|setup|switch|effort|convenien|time/i]],
+    scores: [[/zen/i, /cost|price/i, "bad"], [/sky/i, /cost|price/i, "good"], [/zen/i, /reliab|stab|connection|quality|drop/i, "good"], [/sky/i, /reliab|stab|connection|quality|drop/i, "bad"], [/sky/i, /install|setup|switch|effort|convenien|time/i, "bad"]],
+  },
+  {
+    id: "fresh-school-run",
+    rant: "ok so schools. Hillcrest has amazing results and Maya's best friend is going there but it's a forty minute bus and she gets travel sick. Parkside is literally at the end of our road. The results are average I guess. She doesn't know anyone at Parkside. I just want her to be happy, results honestly come second.",
+    options: [/hillcrest/i, /parkside/i],
+    factors: [/result|academic|grade/i, /friend|social/i, /travel|distance|commute|bus|journey|location|proximity/i],
+    scores: [[/hillcrest/i, /result|academic|grade/i, "good"], [/hillcrest/i, /friend|social/i, "good"], [/parkside/i, /friend|social/i, "bad"], [/hillcrest/i, /travel|distance|commute|bus|journey|location|proximity/i, "bad"], [/parkside/i, /travel|distance|commute|bus|journey|location|proximity/i, "good"]],
+  },
+  {
+    id: "fresh-quit",
+    rant: "I keep thinking about dropping the evening course. It eats three nights a week and I'm shattered. But I've already paid for it and there's only two months left, and the certificate would actually get me the promotion.",
+    options: [/drop|quit|leave|stop/i, /continue|keep|stay|finish|complete|leave things/i],
+    factors: [/time|energy|tired|exhaust|fatigue|rest|workload/i, /career|promotion|certificate|job/i],
+    scores: [[/drop|quit|stop/i, /career|promotion|certificate|job/i, "bad"], [/drop|quit|stop/i, /time|energy|tired|exhaust|fatigue|rest|workload/i, "good"]],
+  },
+  {
+    id: "fresh-must-budget",
+    rant: "Wedding venue. We cannot go over ten grand, full stop, there is no more money. The barn is eight and a half and has this gorgeous view but no parking. The hotel is twelve and a half thousand, parking for everyone, and the food was incredible at the tasting. My gran can't walk far so parking is pretty important.",
+    options: [/barn/i, /hotel/i],
+    factors: [/cost|price|budget/i, /parking|access/i, /food|cater/i, /view|scener|setting|look/i],
+    musts: [/cost|price|budget/i],
+    scores: [[/hotel/i, /cost|price|budget/i, "bad"], [/barn/i, /cost|price|budget/i, "good"], [/barn/i, /parking|access/i, "bad"], [/hotel/i, /parking|access/i, "good"], [/hotel/i, /food|cater/i, "good"], [/barn/i, /food|cater/i, "unknown"]],
+  },
+  {
+    id: "fresh-venting-choices",
+    kind: "no-decision",
+    rant: "My flatmate chose the loudest blender in the world. Every morning at six. I told her about it and she laughed. Honestly I'm not going to do anything about it, I just find it funny how angry I get. Anyway, long week.",
   },
 ];

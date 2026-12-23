@@ -1,19 +1,21 @@
 // npx tsx trial/run.ts <model> [rant ids...]  Results are saved after each rant, so a stopped run can resume.
+// Add --show to grade what is saved without running anything.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { extract, type Extraction } from "../server/extract.ts";
 import { defaultModel } from "../server/ollama.ts";
 import { grade } from "./grade.ts";
 import { rants } from "./rants.ts";
 
-const [model = defaultModel.model, ...only] = process.argv.slice(2);
+const show = process.argv.includes("--show");
+const [model = defaultModel.model, ...only] = process.argv.slice(2).filter((a) => a !== "--show");
 mkdirSync("trial/results", { recursive: true });
 const file = `trial/results/${model.replace(/[^\w.-]/g, "_")}.json`;
 type Row = { seconds: number; result?: Extraction; error?: string };
 const saved: Record<string, Row> = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
-const wanted = rants.filter((r) => !only.length || only.includes(r.id));
+const wanted = rants.filter((r) => (!only.length || only.includes(r.id)) && (!show || saved[r.id]));
 
 for (const gold of wanted) {
-  if (!saved[gold.id] || only.length) {
+  if (!show && (!saved[gold.id] || only.length)) {
     const start = Date.now();
     const row: Row = { seconds: 0 };
     try { row.result = await extract(gold.rant, { config: { ...defaultModel, model } }); } catch (e) { row.error = (e as Error).message; }

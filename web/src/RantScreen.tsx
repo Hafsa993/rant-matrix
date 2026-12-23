@@ -80,6 +80,7 @@ export function RantScreen({ id }: { id?: string }) {
     addAudio(file, file.name, false).catch((x: Error) => setError(x.message));
   };
   const model = status?.model ?? "ready";
+  const crisis = rant?.outcome === "crisis";
 
   if (id && !rant) return <main className="page py-8">{error ? <p role="alert">{error}</p> : <p className="text-soft">Opening…</p>}</main>;
   if (active(rant)) return <Working rant={rant!} onCancel={() => api.cancel(rant!.job!.id).then(load, load)} />;
@@ -91,7 +92,7 @@ export function RantScreen({ id }: { id?: string }) {
       onDragLeave={() => setDragging(false)} onDrop={drop}
     >
       <div className="grid max-w-[52rem] gap-5">
-      {rant?.outcome === "crisis" && <Crisis />}
+      {crisis && <Crisis />}
       {rant?.outcome === "no-decision" && (
         <p className="note" role="status">This sounds more like letting off steam than a choice, and that’s fine. If there is a decision in here, add a line about what you’re choosing between.</p>
       )}
@@ -99,9 +100,9 @@ export function RantScreen({ id }: { id?: string }) {
         ? <button className="link" onClick={() => act((r) => api.transcribe(r.id))}>Try the recording again</button>
         : "Your rant is saved."}</p>}
       {error && <p className="note text-bad" role="alert">{error}</p>}
-      <label className="title" htmlFor="rant">What’s going round in your head?</label>
+      <label className={crisis ? "mt-6 text-soft" : "title"} htmlFor="rant">{crisis ? "What you wrote" : "What’s going round in your head?"}</label>
       <textarea
-        id="rant" className="writing mt-2 min-h-[42vh] w-full resize-y border-y border-ink bg-transparent py-5 text-xl leading-relaxed placeholder:text-soft" value={text} autoFocus={!id}
+        id="rant" className={`writing w-full ${crisis ? "min-h-32" : "mt-2 min-h-[42vh]"} resize-y border-y border-ink bg-transparent py-5 text-xl leading-relaxed placeholder:text-soft`} value={text} autoFocus={!id}
         placeholder="Just start. Order doesn’t matter, and you can change your mind halfway."
         onChange={(e) => setText(e.target.value)}
       />
@@ -114,7 +115,7 @@ export function RantScreen({ id }: { id?: string }) {
         </p>
       )}
       <div className="flex flex-wrap items-center gap-3">
-        <button className="btn-main" disabled={busy || !text.trim()} onClick={() => act((r) => api.analyze(r.id))}>{rant?.decisionId ? "Read it again" : "Build my matrix"}</button>
+        <button className={crisis ? "btn" : "btn-main"} disabled={busy || !text.trim()} onClick={() => act((r) => api.analyze(r.id))}>{rant?.decisionId ? "Read it again" : "Build my matrix"}</button>
         {rant?.decisionId ? <a className="btn" href={`#/decision/${rant.decisionId}`}>Back to the matrix</a>
           : <button className="btn" disabled={busy || !text.trim()} onClick={() => act((r) => api.blank(r.id))}>Fill it in by hand</button>}
         {id && <button className="quiet ml-auto" onClick={() => confirm("Delete this rant and its matrix? This can’t be undone.") && api.deleteRant(id).then(() => go("/"), (e: Error) => setError(e.message))}>Delete</button>}
@@ -142,8 +143,8 @@ function Working({ rant, onCancel }: { rant: RantView; onCancel: () => void }) {
 
 function Crisis() {
   return (
-    <section className="border-y-2 border-ink py-6 text-lg" role="alert">
-      <h1 className="title text-3xl!">This sounds really heavy. A matrix isn’t what you need right now.</h1>
+    <section className="text-lg" role="alert">
+      <h1 className="title">This sounds really heavy. A matrix isn’t what you need right now.</h1>
       <p className="mt-3">If you might hurt yourself or you’re in danger, call your local emergency number now.</p>
       <p className="mt-3">You can talk to someone for free. In the US and Canada, call or text <strong>988</strong>. In the UK and Ireland, call Samaritans on <strong>116 123</strong>. Anywhere else, <strong>findahelpline.com</strong> lists local lines.</p>
       <p className="mt-3">If there’s someone you trust, telling them how you feel today can help too.</p>

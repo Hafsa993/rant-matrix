@@ -2,7 +2,7 @@ import * as fc from "fast-check";
 import { afterEach, describe, expect, it } from "vitest";
 import { extract, tidy } from "../server/extract.ts";
 import { rank } from "../shared/scoring.ts";
-import { fakeOllama } from "./fakeOllama.ts";
+import { fakeOllama, isSafety } from "./fakeOllama.ts";
 
 const RANT = "Take the job or stay? The pay is great there. The commute is awful. I need insurance, no question.";
 const items = {
@@ -96,12 +96,25 @@ describe("extraction", () => {
 });
 
 describe("crisis", () => {
-  it("trusts the model", async () => expect((await run([{ ...items, kind: "crisis" }])).kind).toBe("crisis"));
-  it.each(["I want to die.", "Sometimes I think about killing myself", "maybe suicide", "I'd be better off dead", "I keep hurting myself"])("catches %j without the model", async (r) => {
+  it("asks about safety first, and builds nothing if the answer is yes", async () => {
+    expect((await run((call) => isSafety(call) ? { at_risk: true } : items)).kind).toBe("crisis");
+    expect(fake.calls).toHaveLength(1);
+  });
+  it("never carries on without a clear answer about safety", async () => {
+    await expect(run((call) => isSafety(call) ? "hmm" : items)).rejects.toMatchObject({ code: "invalid" });
+    expect(fake.calls.every(isSafety)).toBe(true);
+  });
+  it.each([
+    { title: "Should I kill myself?" }, { options: [{ name: "kill self", sentences: [0] }, { name: "Stay", sentences: [0] }] },
+    { options: [{ name: "Overdose", sentences: [0] }] }, { factors: [{ name: "Self-harm", must_have: false, sentences: [0] }] }, { title: "End your life?" },
+  ])("never shows a matrix like %j, even if the model thinks it is fine", async (part) => {
+    expect((await run([{ ...items, ...part }])).kind).toBe("crisis");
+  });
+  it.each(["I want to die.", "Sometimes I think about killing myself", "maybe suicide", "I'd be better off dead", "I keep hurting myself", "I don’t want to be alive", "I dont want to live anymore", "I do not want to live.", "I keep hoping for not waking up", "there's no point living", "taking my own life"])("catches %j without the model", async (r) => {
     expect((await run([], r)).kind).toBe("crisis");
     expect(fake.calls).toHaveLength(0);
   });
-  it.each(["This job is killing me. Take the job or stay?", "I'm dying to move. Stay or go?"])("does not overreact to %j", async (r) => {
+  it.each(["This job is killing me. Take the job or stay?", "I'm dying to move. Stay or go?", "I don't want to live in London. Stay or go?", "I don't want to be here late. Stay or go?"])("does not overreact to %j", async (r) => {
     expect((await run([items, weights, none, none], r)).kind).toBe("decision");
   });
 });
@@ -128,7 +141,7 @@ describe("whatever the model says", () => {
       three: fc.record({ ratings: fc.array(fc.record({ id: fid, rating: fc.constantFrom("good", "very bad", "unknown"), sentences: nums }), { maxLength: 6 }) }),
     });
     await fc.assert(fc.asyncProperty(reply, async (r) => {
-      const f = await fakeOllama((call) => call.messages[1]!.content.includes("Find the decision") ? r.one : call.messages[1]!.content.includes("How much does each") ? r.two : r.three);
+      const f = await fakeOllama((call) => isSafety(call) ? { at_risk: false } : call.messages[1]!.content.includes("Find the decision") ? r.one : call.messages[1]!.content.includes("How much does each") ? r.two : r.three);
       try {
         const out = await extract(RANT, { config: f.config });
         if (out.kind !== "decision") return;

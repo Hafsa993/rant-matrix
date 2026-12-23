@@ -114,7 +114,7 @@ export async function askJson<T>(config: ModelConfig, messages: Message[], shape
     } catch (e) {
       problem = (e as Error).message;
     }
-    if (attempt === 1) throw new ModelError("invalid", "The model’s answer didn’t have the right shape.");
+    if (attempt === 1) throw new ModelError("invalid", "The AI’s answer came back muddled. Try again.");
     history = [...messages, { role: "assistant", content: text }, { role: "user", content: `That did not fit the required JSON:\n${problem}\nReply again with only the corrected JSON object.` }];
   }
 }

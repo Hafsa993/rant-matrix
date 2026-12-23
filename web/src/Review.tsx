@@ -44,7 +44,7 @@ function Items({ kind, title, items, d, onEdit }: { kind: "option" | "factor"; t
                 </label>
               )}
               {items.length > 1 && (
-                <select className="min-h-8 cursor-pointer bg-transparent text-soft hover:text-ink [&>option]:bg-bg [&>option]:text-ink" aria-label={`Same thing as ${x.name}`} value="" onChange={(e) => onEdit({ type: `merge-${plural}`, from: x.id, into: e.target.value })}>
+                <select className="-ml-1 min-h-8 cursor-pointer bg-transparent text-soft hover:text-ink [&>option]:bg-bg [&>option]:text-ink" aria-label={`Same thing as ${x.name}`} value="" onChange={(e) => onEdit({ type: `merge-${plural}`, from: x.id, into: e.target.value })}>
                   <option value="">Same as…</option>
                   {items.filter((y) => y !== x).map((y) => <option key={y.id} value={y.id}>{y.name}</option>)}
                 </select>
