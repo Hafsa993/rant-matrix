@@ -341,6 +341,12 @@ An option without outcomes goes through the same sums as before they existed. Ke
 3. Finds the JSON in the reply and checks it against the shape.
 4. If that fails, explains the problem to the model and tries once more. After a second failure it throws `ModelError("invalid")`.
 
+**Loading the model takes about a minute**, so the app avoids doing it twice:
+
+- `roomFor()` decides how much text the model gets room for (`num_ctx`). Ollama loads the whole model again whenever that number changes, so every question uses the same size. It grows for very long rants and never shrinks while the app runs. Don't give one question a size of its own.
+- `load()` gets the model into memory without asking it anything. Opening a decision or clicking the message box calls `POST /api/wake`, which does this in the background, unless other work is running.
+- The model stays in memory for 30 minutes after its last use (`KEEP`). It takes about 13 GB, which is freed when you close the app.
+
 Temperature is 0 and the seed is fixed, which makes results steadier but not identical every time.
 
 `server/localAi.ts` starts the bundled Ollama and stops only a copy it started. It uses port 11435, not Ollama's usual 11434, so it doesn't clash with one you already have. It also turns on the built-in graphics chip, which Ollama leaves off by default.
@@ -373,14 +379,14 @@ If step 3, step 5 or an option in step 4 keeps returning unusable answers, the m
 
 Recommendations and chat are the same thing: "What would you recommend?" is just the first message.
 
-1. The safety question is asked about the latest messages, and about the rant too the first time (section 8).
+1. The latest messages, and the rant too the first time, are searched for explicit statements about self-harm (section 8). Then the model is loaded if it isn't already.
 2. `briefing()` writes out the rant, the matrix and everything the code has already worked out: the ranking, how solid it is, and what's worth finding out. The model is told not to redo the sums, because small models are bad at them.
 3. The model first commits to a `leaning`: an option, with the factors for and against it. `wrongReasons()` checks those against the matrix, so it can't recommend an option for something it's bad at. If a reason doesn't hold, the answer goes back once to be corrected, and is never shown. Without this, the model confidently praised a job's "learning opportunities" when the rant said there were none.
 4. Before that, it has to say whether an option could go different ways (`ways`), and list anything new you said (`news`) and decide whether each belongs in the matrix, and why. That comes first in the JSON on purpose: when suggesting was optional, its notes said "maybe add a factor… they didn't ask", and it suggested nothing. The reasons are checked against the matrix *with* the suggestions in it, so it can use what you just told it.
 5. `toEdits()` turns the suggestions into ordinary edits, and drops any that name something that doesn't exist or change nothing. Outcomes for one option are joined into a single split, and one alone is dropped. A split is ignored unless your message has a word like "if", "or" or "might" (`LUCK`), because the model sometimes made one up. Outcomes without scores are kept, for you to fill in.
 6. `suggestions()` puts a new factor together with its weight and scores, and the screen shows each suggestion with an **Apply** button. Applying sends a normal edit, so it counts as yours.
 
-While it works, the screen shows which phase it is in (`ChatPhase`), how long it has been, and the model's own notes, then the reply as it is written. `advise()` reports this through `onStep`, `app.ts` keeps the latest in the job's `label`, and the chat route returns it as `progress`. It is cleared when the job ends. Notes on the safety question are never shown. `partialReply()` reads the reply out of the unfinished JSON. Each answer also stores a `fingerprint` of the matrix, so the screen can say when the matrix has changed since.
+While it works, the screen shows which phase it is in (`ChatPhase`), how long it has been, and the model's own notes, then the reply as it is written. `advise()` reports this through `onStep`, `app.ts` keeps the latest in the job's `label`, and the chat route returns it as `progress`. It is cleared when the job ends. `partialReply()` reads the reply out of the unfinished JSON. Each answer also stores a `fingerprint` of the matrix, so the screen can say when the matrix has changed since.
 
 ### Changing the prompts
 
@@ -408,9 +414,9 @@ Someone might write that they want to hurt themselves. The app must never turn t
 
 Any one of them leads to the `crisis` outcome, and `RantScreen.tsx` shows support lines first.
 
-The same three checks guard every chat message and reply. If one triggers, `DecisionScreen.tsx` shows the support page in place of the matrix. There is a quiet way back, because of false alarms.
+**The chat has only the two word patterns**, on your messages and on the reply. The safety question was taken out of it on purpose, because it added 5 to 7 seconds to every answer. So hints, and danger from someone else, are noticed when a rant is read but not in the chat. If a pattern triggers, `DecisionScreen.tsx` shows the support page in place of the matrix. There is a quiet way back, because of false alarms.
 
-They overlap on purpose. Don't remove one because another seems to cover it. False alarms are the lesser problem: the prompt tells the model to answer "at risk" when unsure, and one known false alarm ("I could murder my flatmate") was left alone deliberately. If you edit the phone numbers or wording in `Crisis`, check them against the organisations' own websites.
+When a rant is read, the checks overlap on purpose. Don't remove one because another seems to cover it. False alarms are the lesser problem: the prompt tells the model to answer "at risk" when unsure, and one known false alarm ("I could murder my flatmate") was left alone deliberately. If you edit the phone numbers or wording in `Crisis`, check them against the organisations' own websites.
 
 ## 9. Voice and the phone inbox
 
@@ -493,6 +499,7 @@ Routes are in `server/app.ts`, incoming shapes in `shared/api.ts`, and the brows
 | `POST /api/decisions/:id/edits` | Applies a list of edits in order, all or nothing |
 | `GET`, `POST`, `DELETE /api/decisions/:id/chat` | Reads the conversation, sends a message, or erases it. Posting without text tries the last message again |
 | `GET /api/status` | Whether the AI and voice tools are ready, plus inbox problems |
+| `POST /api/wake` | Loads the AI in the background, unless other work is running |
 | `GET /api/backup` | Downloads a copy of the database |
 | `POST /api/example` | Creates the example |
 

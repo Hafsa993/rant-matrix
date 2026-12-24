@@ -34,6 +34,7 @@ export function useChat(id: string, ready: () => Promise<void>): ChatControls {
     return open(next);
   }, [id]);
   usePoll(load, restarts);
+  useEffect(() => api.wake(), [id]);
   const act = async (what: () => Promise<unknown>) => {
     setError(null);
     setSending(true);
@@ -86,7 +87,7 @@ export function Chat({ chat, decision: d, onEdit }: { chat: ChatControls; decisi
         <form className="flex items-end gap-3" onSubmit={(e) => { e.preventDefault(); void send(text); }}>
           <textarea
             className="field max-h-48 resize-none [field-sizing:content]" rows={1} maxLength={MAX_MESSAGE_CHARS} aria-label="Your message" placeholder={messages.length ? "Reply" : "Or ask your own question"} value={text}
-            onChange={(e) => setText(e.target.value)}
+            onFocus={api.wake} onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(text); } }}
           />
           <button className="btn-main" disabled={busy || !text.trim() || model !== "ready"}>Send</button>

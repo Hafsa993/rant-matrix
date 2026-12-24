@@ -6,8 +6,8 @@ import { chanceText, chanceTippingPoints, howSolid, openQuestions, questionText,
 import { answers, isSplit, MAX_OUTCOMES, outcomesOf, scoreIn } from "../shared/outcomes.ts";
 import { rank, tippingPoints } from "../shared/scoring.ts";
 import type { Decision, ScoreValue } from "../shared/types.ts";
-import { atRisk, UNSAFE, type ExtractOptions } from "./extract.ts";
-import { askJson, type Message } from "./ollama.ts";
+import { CRISIS, UNSAFE, type ExtractOptions } from "./extract.ts";
+import { askJson, load, type Message } from "./ollama.ts";
 
 const MAX_HISTORY = 12;
 const MAX_CHANGES = 12;
@@ -250,7 +250,7 @@ function soundSoFar(d: Decision, json: string, fix: (r: Suggested) => Suggested)
   } catch { return false; }
 }
 
-/** What the safety question reads: the latest messages, plus the rant itself the first time. */
+/** What is searched for explicit statements: the latest messages, plus the rant itself the first time. */
 function worry(d: Decision, history: ChatMessage[]): string {
   const answered = history.findLastIndex((m) => m.crisis);
   const said = history.slice(answered + 1).filter((m) => m.role === "user").slice(-3).map((m) => m.text);
@@ -270,10 +270,10 @@ function notes(d: Decision, thinking: string): string {
 export async function advise(d: Decision, history: ChatMessage[], o: Pick<ExtractOptions, "config" | "signal"> & { onStep?: (phase: ChatPhase, text: string) => void }): Promise<Advice> {
   const crisis: Advice = { text: "", crisis: true, changes: [] };
   const step = o.onStep ?? (() => {});
+  // Only a word search, to keep the chat quick: hints aren't noticed here, as they are when a rant is read.
+  if (CRISIS.test(worry(d, history))) return crisis;
   step("loading", "");
-  // Its notes on this question aren't shown: they're about the person, not the decision.
-  const awake = () => step("reading", "");
-  if (await atRisk(worry(d, history), o.config, o.signal, { onThinking: awake, onText: awake })) return crisis;
+  await load(o.config, o.signal);
   step("reading", "");
   const messages: Message[] = [
     { role: "system", content: `${RULES}\n\n${briefing(d)}` },

@@ -93,9 +93,13 @@ test("the AI recommends, takes in something new, and changes nothing by itself",
 
 test("a slow or failed answer can be stopped and tried again", async ({ page, rig }) => {
   await example(page, rig.url);
-  rig.ai.hold = true;
+  rig.ai.asleep = rig.ai.hold = true;
   await talk(page).getByRole("button", { name: "What am I missing?" }).click();
   await expect(talk(page).getByRole("status")).toContainText("Starting the AI");
+  await talk(page).getByRole("button", { name: "Stop" }).click();
+  rig.ai.asleep = false;
+  await talk(page).getByRole("button", { name: "Try again" }).click();
+  await expect(talk(page).getByRole("status")).toContainText("Reading your message");
   await expect(talk(page).getByLabel("Time so far")).toHaveText(/0:0[2-9]/);
   await talk(page).getByRole("button", { name: "Stop" }).click();
   await expect(talk(page)).toContainText("Stopped before it answered");
@@ -121,6 +125,17 @@ test("its thinking is shown as it happens, marked as notes, and survives a reloa
   await talk(page).getByRole("button", { name: "Stop" }).click();
   await expect(talk(page)).toContainText("Stopped before it answered");
   await expect(talk(page).getByLabel("The AI’s notes")).toHaveCount(0);
+});
+
+test("the AI gets ready when a decision is opened, and when you go to write", async ({ page, rig }) => {
+  let woken = 0;
+  page.on("request", (r) => { if (r.url().endsWith("/api/wake")) woken++; });
+  await page.goto(rig.url);
+  expect(woken).toBe(0);
+  await example(page, rig.url);
+  await expect.poll(() => woken).toBe(1);
+  await page.getByLabel("Your message").focus();
+  await expect.poll(() => woken).toBe(2);
 });
 
 test("someone at risk in the chat sees support, not a matrix", async ({ page, rig }) => {

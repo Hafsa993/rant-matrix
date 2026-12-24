@@ -10,7 +10,7 @@ import type { Decision } from "../shared/types.ts";
 import { advise } from "./advise.ts";
 import { AudioShelf, Inbox, MAX_AUDIO_BYTES } from "./audio.ts";
 import { extract } from "./extract.ts";
-import { modelStatus, type ModelConfig } from "./ollama.ts";
+import { load, modelStatus, type ModelConfig } from "./ollama.ts";
 import type { Store } from "./store.ts";
 import { transcribe, VoiceError, voiceReady, type VoiceConfig } from "./transcribe.ts";
 import { Worker } from "./worker.ts";
@@ -95,6 +95,11 @@ export function buildApp({ store, model, ports, voice, audioDir, inboxDir, inbox
     voice: voiceReady(voice),
     inbox: inbox && { path: inbox.dir, problems: [...inbox.problems.values()] },
   }));
+  /** Loads the AI before it's needed, so the wait is over by the time you ask. Not while other work is running, which may need the memory. */
+  app.post("/api/wake", async () => {
+    if (!worker.busy) void load(model).catch(() => {}); // the chat itself says so if the AI can't run
+    return { ok: true };
+  });
   app.post("/api/rants", async (req, reply) => {
     const body = RantBody.safeParse(req.body);
     if (!body.success || !body.data.text.trim()) return reply.code(400).send({ error: "Write something first." });

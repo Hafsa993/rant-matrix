@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { askJson, findJson, type ModelConfig } from "../server/ollama.ts";
+import { askJson, findJson, load, type ModelConfig } from "../server/ollama.ts";
 import { fakeOllama } from "./fakeOllama.ts";
 
 const Shape = z.object({ a: z.number() });
@@ -52,9 +52,26 @@ describe("talking to Ollama", () => {
     fake = await fakeOllama(() => ({ a: 1 }));
     for (const n of [10, 30_000, 500_000]) await askJson(fake.config, [{ role: "user", content: "x".repeat(n) }], Shape);
     const ctx = fake.calls.map((c) => c.options.num_ctx!);
-    expect(ctx[0]).toBe(8192);
+    expect(ctx[0]).toBe(12_288);
     expect(ctx[1]!).toBeGreaterThan(15_000);
     expect(ctx[2]).toBe(32_768);
+  });
+  it("never changes size for a shorter question, because that loads the model again", async () => {
+    fake = await fakeOllama(() => ({ a: 1 }));
+    const size = async (n: number) => { await askJson(fake.config, [{ role: "user", content: "x".repeat(n) }], Shape); return fake.calls.at(-1)!.options.num_ctx; };
+    const sizes = [await size(10), await size(20_000), await size(30_000), await size(10)];
+    expect(sizes).toEqual([12_288, 12_288, 20_480, 20_480]);
+    await load(fake.config);
+    expect(fake.loads[0]!.options.num_ctx).toBe(20_480);
+  });
+  it("can load the model without asking anything, and keeps it for a while", async () => {
+    fake = await fakeOllama([{ a: 1 }]);
+    await load(fake.config);
+    await ask(fake.config);
+    expect(fake.loads).toMatchObject([{ model: "gpt-oss:20b", messages: [], keep_alive: "30m", options: { num_ctx: 12_288 } }]);
+    expect(fake.calls[0]).toMatchObject({ keep_alive: "30m", options: fake.loads[0]!.options });
+    await fake.close();
+    await expect(load(fake.config)).rejects.toMatchObject({ code: "offline" });
   });
   it.each([["gpt-oss:20b", "low"], ["qwen3:8b", false], ["gemma3:12b", undefined]])("sets thinking for %s to %s", async (model, think) => {
     fake = await fakeOllama([{ a: 1 }]);

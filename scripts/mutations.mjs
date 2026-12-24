@@ -5,6 +5,17 @@ const V = "server/transcribe.ts", U = "server/audio.ts", L = "server/localAi.ts"
 const I = "shared/insight.ts", R = "shared/tradeoffs.ts", B = "server/advise.ts", H = "shared/chat.ts";
 const K = "shared/outcomes.ts", E = "shared/explain.ts";
 export const sets = {
+  step9: {
+    tests: { [B]: "tests/advise.test.ts", [A]: "tests/advise.test.ts", [O]: "tests/ollama.test.ts" },
+    mutations: [
+      [B, "if (CRISIS.test(worry(d, history))) return crisis;", ""],
+      [B, "await load(o.config, o.signal);", ""],
+      [A, "if (!worker.busy) void", "void"],
+      [O, "Math.max(sizes.get(key) ?? 0, ", "("],
+      [O, "keep_alive: KEEP", "keep_alive: \"5m\""],
+      [A, "void load(model).catch(() => {});", "void load(model);"],
+    ],
+  },
   step8: {
     tests: { [X]: "tests/extract.test.ts", [B]: "tests/advise.test.ts", [H]: "tests/advise.test.ts", "shared/api.ts": "tests/app.test.ts", "trial/grade.ts": "tests/grade.test.ts" },
     mutations: [
@@ -97,7 +108,7 @@ export const sets = {
     ],
   },
   step6: {
-    tests: { [I]: "tests/insight.test.ts", [R]: "tests/insight.test.ts", [D]: "tests/insight.test.ts", [M]: "tests/insight.test.ts", [B]: "tests/advise.test.ts", [H]: "tests/advise.test.ts", [T]: "tests/advise.test.ts", [A]: "tests/advise.test.ts" },
+    tests: { [O]: "tests/advise.test.ts", [I]: "tests/insight.test.ts", [R]: "tests/insight.test.ts", [D]: "tests/insight.test.ts", [M]: "tests/insight.test.ts", [B]: "tests/advise.test.ts", [H]: "tests/advise.test.ts", [T]: "tests/advise.test.ts", [A]: "tests/advise.test.ts" },
     mutations: [
       [I, "now === \"tie\" || then.id !== now.id", "true"],
       [I, "b.flips.length - a.flips.length ||", ""],
@@ -112,7 +123,6 @@ export const sets = {
       [R, "(w - chain[i]!.weight) ** 2", "0"],
       [D, "d.gut === from.id ? { gut: into.id } : {}", "{}"],
       [M, "old.gut && !has(options, old.gut) ? withoutGut(old, old.gut) : old", "old"],
-      [B, "if (await atRisk(worry(d, history), o.config, o.signal, { onThinking: awake, onText: awake })) return crisis;", ""],
       [B, "if (UNSAFE.test([", "if (false && UNSAFE.test(["],
       [B, "history.slice(answered + 1)", "history"],
       [B, "...(first ? [", "...(false ? ["],

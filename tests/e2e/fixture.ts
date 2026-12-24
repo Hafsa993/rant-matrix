@@ -12,14 +12,14 @@ const freePort = () => new Promise<number>((done) => {
   const s = createServer().listen(0, "127.0.0.1", () => { const { port } = s.address() as AddressInfo; s.close(() => done(port)); });
 });
 
-export interface Rig { url: string; store: Store; inbox: string; ai: { hold: boolean; broken: boolean; ponder: boolean } }
+export interface Rig { url: string; store: Store; inbox: string; ai: { asleep: boolean; hold: boolean; broken: boolean; ponder: boolean } }
 
 /** Each test gets its own app, empty database and fake AI. Any browser error fails the test. */
 export const test = base.extend<{ rig: Rig; allowErrors: boolean }>({
   allowErrors: [false, { option: true }],
   rig: async ({ page, allowErrors }, use) => {
-    const ai = { hold: false, broken: false, ponder: false };
-    const fake = await fakeOllama((call) => ai.ponder && !isSafety(call) ? (res) => { res.write(`${JSON.stringify({ message: { content: "", thinking: "They love the team. " } })}\n`); } : ai.hold ? () => {} : ai.broken ? "not json" : answers(call));
+    const ai = { asleep: false, hold: false, broken: false, ponder: false };
+    const fake = await fakeOllama((call) => ai.ponder && !isSafety(call) ? (res) => { res.write(`${JSON.stringify({ message: { content: "", thinking: "They love the team. " } })}\n`); } : ai.hold ? () => {} : ai.broken ? "not json" : answers(call), () => ai.asleep);
     const store = new Store(":memory:");
     const v = fakeVoice();
     const port = await freePort();

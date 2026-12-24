@@ -10,6 +10,7 @@ export class Worker {
 
   constructor(private store: Store, private handlers: Record<Job["type"], Handler>) {}
 
+  get busy() { return this.loop !== null; }
   /** Call after queueing something. Safe to call at any time. */
   wake() {
     if (this.closed || this.loop) return;

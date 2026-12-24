@@ -41,6 +41,9 @@ export function findJson(text: string): unknown {
   throw new ModelError("invalid", "The model did not return JSON.");
 }
 
+/** How long the model stays in memory after its last use. It takes about 13 GB, and a minute to load again. */
+const KEEP = "30m";
+
 /** Long hidden reasoning is slow on a laptop, so it is kept short or off where the model allows it. */
 function thinking(model: string) {
   if (model.startsWith("gpt-oss")) return { think: "low" };
@@ -58,21 +61,32 @@ export interface Watch {
   onRetry?: () => void;
 }
 
+const SMALLEST = 12_288;
+const STEP = 8_192;
+const sizes = new Map<string, number>();
+/** How much text the model gets room for. Changing it makes Ollama load the whole model again, about a minute, so it only ever grows. */
+function roomFor(config: ModelConfig, chars: number): number {
+  // Roughly 3 characters per token, plus room to think and answer.
+  const steps = Math.max(0, Math.ceil((chars / 3 + 5_000 - SMALLEST) / STEP));
+  const key = `${config.url} ${config.model}`;
+  const size = Math.max(sizes.get(key) ?? 0, Math.min(32_768, SMALLEST + steps * STEP));
+  sizes.set(key, size);
+  return size;
+}
+
 async function send(config: ModelConfig, messages: Message[], schema: unknown, signal?: AbortSignal, watch: Watch = {}): Promise<string> {
   const idle = new AbortController();
   let timer = setTimeout(() => idle.abort(), config.idleMs);
   const alive = () => { clearTimeout(timer); timer = setTimeout(() => idle.abort(), config.idleMs); };
   const chars = messages.reduce((n, m) => n + m.content.length, 0);
-  // Roughly 3 characters per token, plus room to think and answer.
-  const num_ctx = Math.min(32_768, Math.max(8_192, Math.ceil((chars / 3 + 5_000) / 2048) * 2048));
   try {
     const res = await fetch(`${config.url}/api/chat`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        model: config.model, messages, format: schema, stream: true, keep_alive: "5m",
+        model: config.model, messages, format: schema, stream: true, keep_alive: KEEP,
         ...thinking(config.model),
-        options: { temperature: 0, seed: 1, num_ctx, num_predict: 5_000 },
+        options: { temperature: 0, seed: 1, num_ctx: roomFor(config, chars), num_predict: 5_000 },
       }),
       signal: signal ? AbortSignal.any([signal, idle.signal]) : idle.signal,
     });
@@ -113,6 +127,11 @@ async function send(config: ModelConfig, messages: Message[], schema: unknown, s
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Gets the model into memory. Quick if it's there already, up to a minute if not. Ollama does just this when there are no messages. */
+export async function load(config: ModelConfig, signal?: AbortSignal): Promise<void> {
+  await send(config, [], undefined, signal);
 }
 
 /** Asks for JSON of a given shape. Bad output goes back with the problem explained, until it has had `tries` in all. */

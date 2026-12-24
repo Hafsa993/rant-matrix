@@ -48,7 +48,7 @@ export interface ExtractOptions {
 }
 
 /** Explicit statements, caught without the model. Hints that need judgement are left to the safety question. */
-const CRISIS = new RegExp([
+export const CRISIS = new RegExp([
   "kill(ing)? my ?self", "suicid(e|al)", "(end|ending|take|taking) my (own )?life", "want(ed)? to die", "(hurt|harm|cut)(ting|ing)? myself", "self[- ]?harm(ing)?",
   "better off dead", "not waking up", "never wak(e|ing) up", "overdos(e|ing)", "no point (in )?living",
   "do(n['’]?| no)t want to (be alive|exist|be here any ?more|wake up any ?more|live( any ?more)?(?=\\s*([.,!?;]|$)))",
