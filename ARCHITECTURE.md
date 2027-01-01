@@ -652,7 +652,6 @@ Add it with an answer key to `trial/rants.ts`. A unit test in `grade.test.ts` ex
 
 ## 17. Known limits
 
-- **Cancelling a transcription leaves the recording stuck.** The rant keeps its recording, but "Try the recording again" appears only after a *failure*, and adding another is blocked while one is waiting. The fix belongs in `RantScreen.tsx`: offer the button after a cancel too.
 - **If you re-read a rant that already has a matrix and it comes out as venting, the old matrix stays**, and the home page still shows its result. If it comes out as a crisis, the home page leads to the support lines and hides the result. The old matrix is kept there behind a small link.
 - The AI makes mistakes. On the 20 test rants it got 57 of 65 scores right, and those rants helped tune the prompts, so expect a little worse on new ones.
 - About 1 in 25 lines of the AI's notes is shown under the wrong factor: 14 of 335 on eight rants that weren't used to write the rules, judged by an AI (Claude), not by a person.

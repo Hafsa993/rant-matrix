@@ -85,6 +85,18 @@ test("a damaged file says so and can be retried; a wrong type is refused", async
   await expect(page.getByRole("button", { name: "Try the recording again" })).toBeVisible();
 });
 
+test("a cancelled transcription can be started again", async ({ page, rig }) => {
+  await page.goto(`${rig.url}/#/new`);
+  await page.getByLabel("Voice memo file").setInputFiles({ name: "x.m4a", mimeType: "audio/mp4", buffer: Buffer.from("HANG") });
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByText("Your recording is saved, but hasn’t been written out.")).toBeVisible();
+  await page.getByRole("button", { name: "Write it out" }).click();
+  await expect(page.getByRole("region", { name: "Progress" })).toBeVisible();
+  expect(rig.store.rants()[0]!.job).toMatchObject({ type: "transcribe", state: "running" });
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("button", { name: "Write it out" })).toBeVisible();
+});
+
 test("talking: record, pause, carry on, finish", async ({ page, rig }) => {
   await page.goto(`${rig.url}/#/new`);
   await startTalking(page);

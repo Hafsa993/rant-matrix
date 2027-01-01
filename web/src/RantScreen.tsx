@@ -160,6 +160,9 @@ export function RantScreen({ id }: { id?: string }) {
         {rant?.job?.state === "failed" && <p className="note text-bad" role="alert">{rant.job.error} {rant.hasAudio
           ? <button className="link" onClick={() => act((r) => api.transcribe(r.id))}>Try the recording again</button>
           : "Your rant is saved."}</p>}
+        {rant?.hasAudio && !active(rant) && rant.job?.state !== "failed" && (
+          <p className="note" role="status">Your recording is saved, but hasn’t been written out. <button className="link" disabled={busy} onClick={() => act((r) => api.transcribe(r.id))}>Write it out</button></p>
+        )}
         {error && <p className="note text-bad" role="alert">{error}</p>}
         <label className={crisis ? "mt-6 text-soft" : "title"} htmlFor="rant">{crisis ? "What you wrote" : "What’s going round in your head?"}</label>
         <textarea
