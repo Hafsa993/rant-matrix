@@ -533,7 +533,7 @@ There is no router or state library. `App.tsx` reads the address after `#`:
 
 | Address | Screen |
 |---|---|
-| `#/` | `Home.tsx`: your rants, search, backup and inbox |
+| `#/` | `Home.tsx`: your rants and how each came out (`useResults.ts`), search, backup and inbox. A result isn't shown until you have checked what the AI heard |
 | `#/new` and `#/rant/:id` | `RantScreen.tsx`: write, talk, watch progress, or see support information |
 | `#/decision/:id` | `DecisionScreen.tsx`: loads the decision, then shows `Review.tsx`, `GutCheck.tsx` or `Matrix.tsx` |
 
@@ -543,20 +543,25 @@ There is no router or state library. `App.tsx` reads the address after `#`:
 
 **Saving edits:** `DecisionEditor` in `web/src/api.ts` shows an edit immediately and sends it 250 ms later. Dragging a slider sends only the last position. Only one save runs at a time, and failed saves keep their place at the front of the queue. A save the server refuses would block that queue, so the boxes for names stop at the server's limit (`MAX_NAME_CHARS`). Leaving the page sends whatever is left.
 
-**Beside the matrix** is “Your words”. Choosing “why” highlights the sentences behind something, with the AI's reason or notes below. Those stick to the bottom, so that both are in view with a long rant. “Counted twice?” appears under the ranking, one pair at a time.
+**The result stays beside the sliders.** On a wide screen the towers (`Towers.tsx`) keep still while the rest scrolls. On a phone a small copy of them follows along at the top.
 
-**Below the matrix** come `Outcomes.tsx` (how likely each outcome is, only when an option is split), `Insights.tsx` (what to find out, how solid it is), `Tradeoffs.tsx` (either/or questions) and `Chat.tsx`.
+**“Your words”** opens from the bottom. Choosing “why” highlights the sentences behind something, in the colour of the factor, with the AI's reason or notes below. Your words scroll and the notes stay, so that both are in view with a long rant. “Counted twice?” appears above the factors, one pair at a time.
+
+**Below the factors** come `Outcomes.tsx` (how likely each outcome is, only when an option is split), `Insights.tsx` (what to find out, how solid it is), `Tradeoffs.tsx` (either/or questions) and `Chat.tsx`.
 
 **Drafts:** an unsaved new rant is kept in the browser's `localStorage`.
 
 ### The look
 
-It is deliberately plain: white paper, black ink and one highlighter yellow. Before adding a colour, icon or card, know what these already mean:
+Each option is a tower, and each thing that matters is a floor in it. Before adding a colour, icon or card, know what these already mean:
 
-- **Yellow** marks your words and the leading option.
-- **Blue and orange** are only ever scores: good and bad. Red is for errors, ruled-out options and recording.
-- **Hatching** always means unknown.
-- **Factor names grow with their weight**, so you can see what matters without reading numbers.
+- **Each factor owns a colour**: its slider, its scores and its floor in every tower. `data-f` carries its place in the list, and `styles.css` turns that into the colour. The eight colours are ordered so that neighbours stay apart for colour-blind people. The ninth and later factors are grey.
+- **A tower's height is the score.** A full one is a perfect 5. Towers keep their place when the ranking changes, so nothing jumps while you move a slider.
+- **Pointing at a factor** lights up its floor in every tower. Clicking a floor takes you to that factor.
+- **Five blocks are a score.** One click sets it. The list beside them does the same for keyboards and screen readers.
+- **Hatching** always means unknown. Red text is for errors and ruled-out options.
+
+The headings use Tw Cen, which comes with Microsoft Office. Others get Futura or a similar font. Nothing is downloaded.
 
 Colours are set at the top of `styles.css`, with a light and a dark value for each. To photograph every screen in light, dark and phone size:
 

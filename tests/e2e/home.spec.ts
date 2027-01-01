@@ -22,3 +22,16 @@ test("backup downloads a real database file", async ({ page, rig }) => {
   expect(file.suggestedFilename()).toMatch(/^rant-matrix-.*\.db$/);
   expect(readFileSync(await file.path()).subarray(0, 15).toString()).toBe("SQLite format 3");
 });
+
+test("home says how a decision came out, but not before you've checked it", async ({ page, rig }) => {
+  await page.goto(rig.url);
+  await page.getByRole("button", { name: "See an example" }).click();
+  await expect(page.getByRole("region", { name: "Result" })).toBeVisible();
+  const { decision } = rig.store.decision(rig.store.rants()[0]!.decisionId!)!;
+  rig.store.saveResult(rig.store.addRant("Another one", "typed"), { ...decision, id: crypto.randomUUID(), title: "Not checked yet", reviewed: false });
+  await page.goto(`${rig.url}/#/`);
+  const row = (name: string) => page.getByRole("listitem").filter({ hasText: name });
+  await expect(row("Should I take the new job?")).toContainText("Too close to call");
+  await expect(row("Not checked yet")).toContainText("Ready for you to check");
+  await expect(row("Not checked yet")).not.toContainText("Too close");
+});

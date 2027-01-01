@@ -17,6 +17,24 @@ const order = () => within(screen.getByRole("list", { name: "Ranking" })).getAll
 const slide = (name: string, value: number) => fireEvent.change(screen.getByLabelText(`Weight of ${name}`), { target: { value } });
 
 describe("matrix screen", () => {
+  it("keeps each tower in its place while the ranking changes", () => {
+    render(<Live start={make([8, 5], [[4, 2], [2, 4]])} />);
+    const places = () => Object.fromEntries(within(screen.getByRole("list", { name: "Ranking" })).getAllByRole("listitem").map((x) => [x.textContent!.slice(0, 2), x.style.gridColumn]));
+    expect(places()).toEqual({ O0: "1", O1: "2" });
+    slide("F0", 4);
+    expect(order()).toEqual(["O1", "O0"]);
+    expect(places()).toEqual({ O0: "1", O1: "2" });
+  });
+  it("lights up a factor in every tower, and scores with one click on a block", () => {
+    const { container } = render(<Live start={make([8, 5], [[4, 2], [2, 4]])} />);
+    const dimmed = () => [...container.querySelectorAll("ol .floor.opacity-30")].map((x) => x.getAttribute("title"));
+    expect(dimmed()).toEqual([]);
+    fireEvent.mouseEnter(screen.getByLabelText("Weight of F0").closest("li")!);
+    expect(dimmed()).toEqual(["F1", "F1"]);
+    fireEvent.click(screen.getByLabelText("O1: F0").parentElement!.querySelectorAll(".pip")[4]!);
+    expect(screen.getByLabelText("O1: F0")).toHaveValue("5");
+    expect(screen.getByLabelText("O0: F0")).toHaveValue("4");
+  });
   it("updates ranking, headline and tipping points as a slider moves", () => {
     render(<Live start={make([8, 5], [[4, 2], [2, 4]])} />);
     expect(order()).toEqual(["O0", "O1"]);

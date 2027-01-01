@@ -25,6 +25,11 @@ for (const look of looks)
     await page.getByRole("button", { name: "See an example" }).click();
     await page.getByRole("region", { name: "Result" }).waitFor();
     await page.getByRole("button", { name: /^Why: / }).nth(3).click();
+    await page.screenshot({ path: join(dir!, `${look.name}-2-why.png`) });
+    await page.getByRole("button", { name: "Back to the matrix" }).click();
+    await page.mouse.move(0, 0);
+    await page.evaluate(() => scrollTo(0, 0));
+    await page.screenshot({ path: join(dir!, `${look.name}-2-view.png`) });
     await snap("2-matrix");
     await page.getByRole("button", { name: "Northwind offer could go different ways" }).click();
     await page.getByRole("button", { name: "Team depends on how Northwind offer goes" }).click();

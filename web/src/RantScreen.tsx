@@ -152,37 +152,37 @@ export function RantScreen({ id }: { id?: string }) {
 
   return (
     <DropArea className="page pt-4 pb-16 sm:pt-8" onFiles={drop}>
-      <div className="grid max-w-[52rem] gap-5">
-      {crisis && <Crisis />}
-      {rant?.outcome === "no-decision" && (
-        <p className="note" role="status">This sounds more like letting off steam than a choice, and that’s fine. If there is a decision in here, add a line about what you’re choosing between.</p>
-      )}
-      {rant?.job?.state === "failed" && <p className="note text-bad" role="alert">{rant.job.error} {rant.hasAudio
-        ? <button className="link" onClick={() => act((r) => api.transcribe(r.id))}>Try the recording again</button>
-        : "Your rant is saved."}</p>}
-      {error && <p className="note text-bad" role="alert">{error}</p>}
-      <label className={crisis ? "mt-6 text-soft" : "title"} htmlFor="rant">{crisis ? "What you wrote" : "What’s going round in your head?"}</label>
-      <textarea
-        id="rant" className={`writing w-full ${crisis ? "min-h-32" : "mt-2 min-h-[42vh]"} resize-y border-y border-ink bg-transparent py-5 text-xl leading-relaxed placeholder:text-soft`} value={text} autoFocus={!id}
-        placeholder="Just start. Order doesn’t matter, and you can change your mind halfway."
-        onChange={(e) => setText(e.target.value)}
-      />
-      {status?.voice !== false ? <VoiceInput disabled={busy || !!rant?.hasAudio} onAudio={addAudio} onHold={setHeld} />
-        : <p className="text-sm text-soft">Voice isn’t set up on this computer yet, so typing only for now.</p>}
-      {rant && rant.source !== "typed" && rant.text && !rant.decisionId && <p className="text-sm text-soft">Check for misheard words, especially “can” and “can’t”, before building the matrix.</p>}
-      {model !== "ready" && (
-        <p className="text-sm text-bad" role="status">
-          {model === "offline" ? "The local AI isn’t running, so it can’t read your rant yet." : "The AI model hasn’t been downloaded yet."} You can still fill in a matrix by hand.
-        </p>
-      )}
-      <div className="flex flex-wrap items-center gap-3">
-        <button className={crisis ? "btn" : "btn-main"} disabled={waiting || !text.trim()} onClick={() => act((r) => api.analyze(r.id))}>{rant?.decisionId ? "Read it again" : "Build my matrix"}</button>
-        {rant?.decisionId ? <a className="btn" href={`#/decision/${rant.decisionId}`}>Back to the matrix</a>
-          : <button className={crisis ? "quiet" : "btn"} disabled={waiting || !text.trim()} onClick={() => act((r) => api.blank(r.id))}>Fill it in by hand</button>}
-        {id && <button className="quiet ml-auto" onClick={() => confirm(held ? "Delete this rant, its matrix and your recording? This can’t be undone." : "Delete this rant and its matrix? This can’t be undone.") && api.deleteRant(id).then(() => go("/"), (e: Error) => setError(e.message))}>Delete</button>}
-      </div>
-      {held === "recording" && <p className="text-sm text-soft">Finish your recording first.</p>}
-      {rant?.decisionId && <p className="text-sm text-soft">Reading it again keeps everything you changed yourself.</p>}
+      <div className="mx-auto grid max-w-[56rem] gap-5">
+        {crisis && <Crisis />}
+        {rant?.outcome === "no-decision" && (
+          <p className="note" role="status">This sounds more like letting off steam than a choice, and that’s fine. If there is a decision in here, add a line about what you’re choosing between.</p>
+        )}
+        {rant?.job?.state === "failed" && <p className="note text-bad" role="alert">{rant.job.error} {rant.hasAudio
+          ? <button className="link" onClick={() => act((r) => api.transcribe(r.id))}>Try the recording again</button>
+          : "Your rant is saved."}</p>}
+        {error && <p className="note text-bad" role="alert">{error}</p>}
+        <label className={crisis ? "mt-6 text-soft" : "title"} htmlFor="rant">{crisis ? "What you wrote" : "What’s going round in your head?"}</label>
+        <textarea
+          id="rant" className={`writing w-full ${crisis ? "min-h-32" : "mt-1 min-h-[44vh]"} resize-y border-b-2 border-ink bg-sky p-5 text-xl leading-relaxed sm:p-8 placeholder:text-soft`} value={text} autoFocus={!id}
+          placeholder="Just start. Order doesn’t matter, and you can change your mind halfway."
+          onChange={(e) => setText(e.target.value)}
+        />
+        {status?.voice !== false ? <VoiceInput disabled={busy || !!rant?.hasAudio} onAudio={addAudio} onHold={setHeld} />
+          : <p className="text-sm text-soft">Voice isn’t set up on this computer yet, so typing only for now.</p>}
+        {rant && rant.source !== "typed" && rant.text && !rant.decisionId && <p className="text-sm text-soft">Check for misheard words, especially “can” and “can’t”, before building the matrix.</p>}
+        {model !== "ready" && (
+          <p className="text-sm text-bad" role="status">
+            {model === "offline" ? "The local AI isn’t running, so it can’t read your rant yet." : "The AI model hasn’t been downloaded yet."} You can still fill in a matrix by hand.
+          </p>
+        )}
+        <div className="flex flex-wrap items-center gap-3">
+          <button className={crisis ? "btn" : "btn-main"} disabled={waiting || !text.trim()} onClick={() => act((r) => api.analyze(r.id))}>{rant?.decisionId ? "Read it again" : "Build my matrix"}</button>
+          {rant?.decisionId ? <a className="btn" href={`#/decision/${rant.decisionId}`}>Back to the matrix</a>
+            : <button className={crisis ? "quiet" : "btn"} disabled={waiting || !text.trim()} onClick={() => act((r) => api.blank(r.id))}>Fill it in by hand</button>}
+          {id && <button className="quiet ml-auto" onClick={() => confirm(held ? "Delete this rant, its matrix and your recording? This can’t be undone." : "Delete this rant and its matrix? This can’t be undone.") && api.deleteRant(id).then(() => go("/"), (e: Error) => setError(e.message))}>Delete</button>}
+        </div>
+        {held === "recording" && <p className="text-sm text-soft">Finish your recording first.</p>}
+        {rant?.decisionId && <p className="text-sm text-soft">Reading it again keeps everything you changed yourself.</p>}
       </div>
     </DropArea>
   );
@@ -192,13 +192,13 @@ function Working({ rant, onCancel }: { rant: RantView; onCancel: () => void }) {
   const job = rant.job!;
   return (
     <main className="page max-w-[82rem] pt-4 pb-16 sm:pt-8">
-      <section className="max-w-[52rem]" aria-label="Progress">
+      <section className="mx-auto max-w-[56rem]" aria-label="Progress">
         <h1 className="title" aria-live="polite">{job.state === "queued" ? "Waiting for the one before it" : `${job.label}…`}</h1>
         <progress className="bar mt-8 h-3 w-full" aria-label="Progress" max={job.total || 1} {...(job.total ? { value: job.done } : {})} />
         <p className="mt-4 text-soft">This runs on your computer and can take a few minutes. You can leave this page; it carries on.</p>
         <button className="btn mt-4" onClick={onCancel}>Cancel</button>
       </section>
-      <p className="mt-12 max-w-[52rem] text-xl leading-relaxed whitespace-pre-wrap">{rant.text}</p>
+      <p className="mx-auto mt-12 max-w-[56rem] text-xl leading-relaxed whitespace-pre-wrap">{rant.text}</p>
     </main>
   );
 }

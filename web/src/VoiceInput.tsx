@@ -25,12 +25,12 @@ export function VoiceInput({ onAudio, onHold, disabled }: { onHold: (held: Held)
 
   if (mic.state !== "idle")
     return (
-      <div className="flex flex-wrap items-center gap-4 bg-mark px-4 py-3 text-on-mark" role="group" aria-label="Recording">
-        <span className={`size-3 rounded-full ${mic.state === "recording" ? "animate-pulse bg-[#b3261e] motion-reduce:animate-none" : "bg-on-mark/50"}`} aria-hidden />
-        <span className="font-display text-xl font-semibold" role="status">{mic.state === "recording" ? "Listening" : "Paused"}</span>
+      <div className="flex flex-wrap items-center gap-4 rounded-full bg-ink px-6 py-3 text-bg" role="group" aria-label="Recording">
+        <span className={`size-3 rounded-full ${mic.state === "recording" ? "animate-pulse bg-[#ff6b5e] dark:bg-[#b3261e] motion-reduce:animate-none" : "bg-bg/50"}`} aria-hidden />
+        <span className="font-display text-xl font-bold" role="status">{mic.state === "recording" ? "Listening" : "Paused"}</span>
         <span className="font-display text-xl tabular-nums">{clock(mic.seconds)}</span>
-        {mic.state === "recording" ? <button className="btn border-on-mark! text-on-mark hover:bg-on-mark/10!" onClick={mic.pause}>Pause</button> : <button className="btn border-on-mark! text-on-mark hover:bg-on-mark/10!" onClick={mic.resume}>Carry on</button>}
-        <button className="btn-main border-on-mark! bg-on-mark! text-white!" onClick={mic.stop}>Done talking</button>
+        {mic.state === "recording" ? <button className="btn bg-transparent! text-bg hover:underline" onClick={mic.pause}>Pause</button> : <button className="btn bg-transparent! text-bg hover:underline" onClick={mic.resume}>Carry on</button>}
+        <button className="btn-main bg-bg! text-ink!" onClick={mic.stop}>Done talking</button>
       </div>
     );
   return (

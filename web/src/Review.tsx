@@ -22,8 +22,8 @@ export function Review({ decision: d, onEdit }: Props) {
       {d.warnings.map((w) => <p key={w} className="note text-bad" role="status">{w}</p>)}
       <EditableText value={d.title} label="Decision title" onSave={(title) => onEdit({ type: "title", title })} className="head" />
       <div className="grid items-start gap-x-16 gap-y-10 lg:grid-cols-2">
-      <Items kind="option" title="You’re choosing between" items={d.options} d={d} onEdit={onEdit} />
-      <Items kind="factor" title="What matters to you" items={d.factors} d={d} onEdit={onEdit} />
+        <Items kind="option" title="You’re choosing between" items={d.options} d={d} onEdit={onEdit} />
+        <Items kind="factor" title="What matters to you" items={d.factors} d={d} onEdit={onEdit} />
       </div>
       <button className="btn-main justify-self-start" onClick={() => (askGut ? setGut(true) : onEdit({ type: "reviewed" }))}>Looks right, {askGut ? "carry on" : "show the matrix"}</button>
     </main>
@@ -35,10 +35,10 @@ function Items({ kind, title, items, d, onEdit }: { kind: "option" | "factor"; t
   return (
     <section aria-label={title}>
       <h2 className="head mb-3">{title}</h2>
-      <ul className="divide-y divide-line border-y border-ink">
-        {items.map((x) => (
-          <li key={x.id} className="py-4">
-            <EditableText value={x.name} label={`${kind === "option" ? "Option" : "Factor"} name: ${x.name}`} onSave={(name) => onEdit({ type: `rename-${kind}`, id: x.id, name })} className="font-display text-2xl font-semibold" />
+      <ul className="divide-y divide-line border-t-2 border-ink">
+        {items.map((x, i) => (
+          <li key={x.id} data-f={kind === "factor" ? i : undefined} className={`line py-4 ${kind === "factor" ? "border-l-8 border-l-f pl-4" : ""}`}>
+            <EditableText value={x.name} label={`${kind === "option" ? "Option" : "Factor"} name: ${x.name}`} onSave={(name) => onEdit({ type: `rename-${kind}`, id: x.id, name })} className="font-display text-2xl font-bold" />
             <p className="mt-1 text-soft">
               {x.evidence.length ? <mark>{`“${x.evidence.map((n) => d.sentences[n]).join(" … ")}”`}</mark> : x.origin === "user" ? "Added by you" : "A guess. You didn’t say this directly."}
             </p>

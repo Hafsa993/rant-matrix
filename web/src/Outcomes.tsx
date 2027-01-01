@@ -14,7 +14,7 @@ export function WaysButton({ option: o, onEdit }: { option: Option; onEdit: OnEd
   const n = outcomesOf(o).length;
   const go = () => requestAnimationFrame(() => document.getElementById(panel(o.id))?.scrollIntoView?.({ block: "center" }));
   return (
-    <button className="quiet text-left" aria-label={n ? `${n} ways ${o.name} could go` : `${o.name} could go different ways`} onClick={() => {
+    <button className="quiet" aria-label={n ? `${n} ways ${o.name} could go` : `${o.name} could go different ways`} onClick={() => {
       if (!n) onEdit({ type: "split-option", id: o.id, outcomes: ["Goes well", "Goes badly"].map((name) => ({ id: crypto.randomUUID(), name })) });
       go();
     }}>{n ? `${n} ways it could go` : "Could go different ways?"}</button>
@@ -23,10 +23,16 @@ export function WaysButton({ option: o, onEdit }: { option: Option; onEdit: OnEd
 
 export function ScoreSelect({ label, value, onPick }: { label: string; value: ScoreValue | null; onPick: (v: ScoreValue | null) => void }) {
   return (
-    <select className="score h-11 w-full cursor-pointer rounded-[2px] px-3 md:h-14" data-v={value ?? "?"} aria-label={label} value={value ?? ""} onChange={(e) => onPick(e.target.value ? (Number(e.target.value) as ScoreValue) : null)}>
-      <option value="">Unknown</option>
-      {SCORE_WORDS.map((w, i) => <option key={w} value={i + 1}>{i + 1}, {w}</option>)}
-    </select>
+    <span className="grid grid-cols-[minmax(0,1fr)_7rem] items-center gap-3">
+      {/* A shortcut for mouse and touch. Keyboards and screen readers use the list beside it, which does the same. */}
+      <span aria-hidden className="pips flex gap-1" data-v={value ?? "?"}>
+        {SCORE_WORDS.map((w, i) => <button key={w} type="button" tabIndex={-1} title={`${i + 1}, ${w}`} className="pip" data-on={value !== null && i < value} onClick={() => onPick((i + 1) as ScoreValue)} />)}
+      </span>
+      <select className="score h-8 cursor-pointer text-sm font-medium" data-v={value ?? "?"} aria-label={label} value={value ?? ""} onChange={(e) => onPick(e.target.value ? (Number(e.target.value) as ScoreValue) : null)}>
+        <option value="">Unknown</option>
+        {SCORE_WORDS.map((w, i) => <option key={w} value={i + 1}>{i + 1}, {w}</option>)}
+      </select>
+    </span>
   );
 }
 
@@ -35,7 +41,7 @@ export function SplitScores({ option: o, factor: f, shared, onEdit }: { option: 
   return (
     <>
       {outcomesOf(o).map((x) => (
-        <span key={x.id} className="mb-2 grid grid-cols-[minmax(0,1fr)_8.75rem_3.75rem] items-center gap-[.6rem] md:block">
+        <span key={x.id} className="mb-1 grid grid-cols-[minmax(0,5rem)_minmax(0,1fr)] items-center gap-3">
           <span className="text-sm break-words text-soft">{x.name}</span>
           <ScoreSelect label={`${o.name}, ${x.name}: ${f.name}`} value={scoreIn(x, f.id, shared)} onPick={(value) => onEdit({ type: "outcome-score", optionId: o.id, outcomeId: x.id, factorId: f.id, value })} />
         </span>
@@ -61,12 +67,12 @@ export function Outcomes({ decision: d, ranked, onEdit, onShow }: { decision: De
         const same = !d.factors.some((f) => isSplit(o, f.id));
         return (
           <div key={o.id} id={panel(o.id)} role="group" aria-label={`${o.name}, outcomes`}>
-            <h3 className="font-display text-lg font-semibold">{o.name}</h3>
+            <h3 className="font-display text-xl font-bold">{o.name}</h3>
             <ul className="mt-2 divide-y divide-line border-y border-line">
               {outs.map((x) => {
                 const r = row.outcomes!.find((y) => y.id === x.id)!;
                 return (
-                  <li key={x.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-1 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+                  <li key={x.id} className="line grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-1 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
                     <span>
                       <EditableText value={x.name} label={`Outcome name: ${x.name}`} onSave={(name) => onEdit({ type: "rename-outcome", optionId: o.id, id: x.id, name })} />
                       {(x.origin === "ai" || x.evidence.length > 0) && <span className="mr-3"><Why item={{ label: `${o.name}, ${x.name}`, evidence: x.evidence, origin: x.origin }} onShow={onShow} /></span>}
@@ -83,7 +89,7 @@ export function Outcomes({ decision: d, ranked, onEdit, onShow }: { decision: De
                       <output className="w-20 text-right text-sm tabular-nums">{x.chance === null ? <span className="text-soft">not said</span> : `${x.chance}%`}</output>
                     </span>
                     <span className="text-right">
-                      <span className="font-display text-xl font-semibold tabular-nums">{r.score === null ? "–" : r.score.toFixed(1)}</span>
+                      <span className="font-display text-2xl font-bold tabular-nums">{r.score === null ? "–" : r.score.toFixed(1)}</span>
                       {r.failed.length > 0 && <span className="block text-sm text-bad">fails {r.failed.join(", ")}</span>}
                     </span>
                   </li>

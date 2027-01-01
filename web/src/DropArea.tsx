@@ -16,7 +16,7 @@ export function DropArea({ onFiles, className, children }: { onFiles: (files: Fi
     >
       {children}
       {over && (
-        <div className="pointer-events-none fixed inset-4 z-10 grid place-items-center bg-mark text-on-mark" role="status">
+        <div className="pointer-events-none fixed inset-4 z-10 grid place-items-center bg-ink text-bg" role="status">
           <p className="title px-6 text-center">Drop your voice memo</p>
         </div>
       )}

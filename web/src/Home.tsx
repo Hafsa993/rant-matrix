@@ -3,6 +3,8 @@ import type { RantView, Status } from "../../shared/api.ts";
 import { api } from "./api.ts";
 import { go } from "./App.tsx";
 import { DropArea } from "./DropArea.tsx";
+import { Tower } from "./Towers.tsx";
+import { useResults, type Result } from "./useResults.ts";
 
 export const active = (r: RantView | null) => r?.job?.state === "queued" || r?.job?.state === "running";
 
@@ -50,6 +52,7 @@ export function Home() {
     }
   }, []);
   usePoll(load, restarts);
+  const results = useResults(rants);
   /** Each recording becomes its own rant. One on its own is opened; several stay in the list. */
   const drop = async (files: File[]) => {
     setRefused([]);
@@ -72,12 +75,12 @@ export function Home() {
       {rants?.length === 0 && (
         <section className="grid items-center gap-x-16 gap-y-12 py-4 lg:grid-cols-[5fr_6fr] lg:py-12">
           <div>
-          <h1 className="title sm:text-6xl!">Stuck on something? Rant about it.</h1>
-          <p className="mt-5 max-w-[34rem] text-lg text-soft">Say everything, in any order. You’ll get back your options, what matters to you, and sliders to weigh it up. Nothing leaves this computer.</p>
-          <div className="mt-8 flex flex-wrap gap-3">
-            <a href="#/new" className="btn-main">Start a rant</a>
-            <button className="btn" onClick={() => api.example().then((r) => go(`/decision/${r.decisionId}`), (e: Error) => setError(e.message))}>See an example</button>
-          </div>
+            <h1 className="title sm:text-6xl!">Stuck on something? Rant about it.</h1>
+            <p className="mt-5 max-w-[34rem] text-lg text-soft">Say everything, in any order. You’ll get back your options, what matters to you, and sliders to weigh it up. Nothing leaves this computer.</p>
+            <div className="mt-8 flex flex-wrap gap-3">
+              <a href="#/new" className="btn-main">Start a rant</a>
+              <button className="btn" onClick={() => api.example().then((r) => go(`/decision/${r.decisionId}`), (e: Error) => setError(e.message))}>See an example</button>
+            </div>
           </div>
           <Picture />
         </section>
@@ -89,18 +92,19 @@ export function Home() {
             {rants.length > 1 && <input type="search" className="field max-w-64" aria-label="Search your rants" placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />}
           </div>
           {!shown.length && <p className="text-soft" role="status">Nothing mentions “{query.trim()}”.</p>}
-          <ul className="border-y border-ink divide-y divide-line" aria-label="Your rants" hidden={!shown.length}>
+          <ul className={shown.length ? "grid gap-x-6 gap-y-8 sm:grid-cols-2 lg:grid-cols-3" : ""} aria-label="Your rants" hidden={!shown.length}>
             {shown.map((r) => (
               <li key={r.id}>
-                <a className="group grid gap-x-8 gap-y-1 py-4 sm:grid-cols-[minmax(0,1fr)_14rem_7rem] sm:items-baseline" href={r.decisionId && !active(r) ? `#/decision/${r.decisionId}` : `#/rant/${r.id}`}>
-                  <span className="line-clamp-2 decoration-2 underline-offset-4 group-hover:underline font-display text-xl font-semibold">{r.title ?? (r.text.slice(0, 140) || "Voice memo")}</span>
-                    <span className="text-sm">{rantState(r)}</span>
-                    <time className="text-sm text-soft sm:text-right" dateTime={new Date(r.createdAt).toISOString()}>{new Date(r.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</time>
+                <a className="group grid gap-1" href={r.decisionId && !active(r) ? `#/decision/${r.decisionId}` : `#/rant/${r.id}`}>
+                  <Scene result={active(r) || r.job?.state === "failed" ? undefined : results[r.decisionId ?? ""]} />
+                  <span className="mt-2 line-clamp-2 decoration-2 underline-offset-4 group-hover:underline font-display text-2xl leading-tight font-bold">{r.title ?? (r.text.slice(0, 140) || "Voice memo")}</span>
+                  <span>{(!active(r) && r.job?.state !== "failed" && results[r.decisionId ?? ""]?.text) || rantState(r)}</span>
+                  <time className="text-sm text-soft" dateTime={new Date(r.createdAt).toISOString()}>{new Date(r.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</time>
                 </a>
               </li>
             ))}
           </ul>
-          <p className="mt-4"><a className="link" href="/api/backup" download>Save a backup</a></p>
+          <p className="mt-10"><a className="link" href="/api/backup" download>Save a backup</a></p>
         </>
       )}
       {status?.inbox && status.voice && (
@@ -116,16 +120,27 @@ export function Home() {
   );
 }
 
-/** What the app does, in its own terms: a rant with the parts that count marked, then those parts by weight. */
-function Picture() {
+/** A decision seen from far away. Empty until there is a result to show. */
+function Scene({ result }: { result: Result | undefined }) {
   return (
-    <div aria-hidden className="select-none">
-      <p className="text-lg leading-relaxed text-soft sm:text-xl">
-        ok so the offer. <mark>the money is way better</mark>, like honestly it would change things for us. but the commute is over an hour each way and <mark>I hate that</mark>. and my team is great, <mark>I’d miss them</mark>, but it’s been two years of the same stuff
+    <span aria-hidden className="flex h-32 items-end justify-center gap-4 border-b-2 border-ink bg-sky px-6 pt-5">
+      {result?.towers.slice(0, 6).map((t) => <Tower key={t.id} made={t.made} index={(id) => result.factors.indexOf(id)} className={`w-10 ${t.out ? "opacity-35" : ""}`} />)}
+    </span>
+  );
+}
+
+/** What the app does: the words that count, and what they build. */
+function Picture() {
+  const made = (sizes: number[]) => sizes.map((size, i) => ({ factorId: String(i), name: ["Pay", "Commute", "Team"][i]!, known: true, size }));
+  return (
+    <div aria-hidden className="bg-sky px-6 pt-6 select-none sm:px-10 sm:pt-10">
+      <p className="text-lg leading-relaxed">
+        ok so the offer. <mark data-f="0">the money is way better</mark>, like honestly it would change things for us. but <mark data-f="1">the commute is over an hour</mark> each way. and my team is great, <mark data-f="2">I’d miss them</mark>
       </p>
-      <div className="mt-6 flex flex-wrap items-baseline gap-x-6 gap-y-3 border-t border-ink pt-4 font-display leading-none">
-        <span className="text-7xl font-bold sm:text-8xl">Pay</span><span className="text-4xl font-semibold sm:text-5xl">Commute</span><span className="text-3xl font-normal">Team</span><span className="text-xl font-light">Learning</span>
+      <div className="mt-8 flex h-64 items-end justify-center gap-6 border-b-2 border-ink">
+        {[[46, 12, 14], [14, 30, 34]].map((x, i) => <Tower key={i} made={made(x)} index={Number} labels className="w-28" />)}
       </div>
+      <div className="flex justify-center gap-6 py-3 font-display text-xl font-bold"><span className="w-28 text-center">New job</span><span className="w-28 text-center">Stay</span></div>
     </div>
   );
 }

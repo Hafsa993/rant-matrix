@@ -57,13 +57,13 @@ export function Chat({ chat, decision: d, onEdit }: { chat: ChatControls; decisi
   const now = fingerprint(d);
   const last = messages.findLast((m) => m.role === "assistant");
   return (
-    <section id="talk" aria-label="Talk it through" className="scroll-mt-6 border-t border-ink pt-8">
+    <section id="talk" aria-label="Talk it through" className="scroll-mt-32">
       <div className="flex flex-wrap items-baseline justify-between gap-4">
         <h2 className="head">Talk it through</h2>
         {messages.length > 0 && <button className="quiet" onClick={() => confirm("Delete this conversation? Your matrix stays as it is.") && chat.clear()}>Start over</button>}
       </div>
       <p className="mt-1 max-w-prose text-sm text-soft">Ask the AI on this computer for a recommendation, push back, or tell it something new. It only knows your rant and this matrix, and it can be wrong.</p>
-      <div className="mt-5 grid max-w-[52rem] gap-5">
+      <div className="mt-5 grid gap-5">
         {messages.length > 0 && (
           <ol className="grid gap-5" aria-label="Conversation">
             {messages.map((m) => <Message key={m.id} m={m} d={d} onEdit={onEdit} stale={m === last && m.basis !== now} />)}
@@ -135,7 +135,7 @@ function Progress({ queued, progress }: { queued: boolean; progress: ChatProgres
 const Who = ({ name }: { name: string }) => <p className="text-sm text-soft">{name}</p>;
 
 function Message({ m, d, onEdit, stale }: { m: ChatMessage; d: Decision; onEdit: (e: Edit) => void; stale: boolean }) {
-  if (m.role === "user") return <li className="note"><Who name="You" /><p className="whitespace-pre-wrap">{m.text}</p></li>;
+  if (m.role === "user") return <li className="ml-auto max-w-[85%] rounded-[1.25rem] bg-sky px-5 py-3"><Who name="You" /><p className="whitespace-pre-wrap">{m.text}</p></li>;
   if (m.crisis) return <li><Who name="AI" /><p>I shared some support lines here. They’re free: 988 in the US and Canada, 116 123 in the UK and Ireland, or findahelpline.com.</p></li>;
   const list = suggestions(d, m.changes);
   const left = list.filter((c) => !c.done);

@@ -40,14 +40,12 @@ export function DecisionScreen({ id }: { id: string }) {
         <button className="quiet mt-10" onClick={() => setDismissed(last.id)}>Go back to the matrix</button>
       </main>
     );
-  return (
-    <>
-      <div className="page flex items-center gap-4 text-sm">
-        <a className="link" href={`#/rant/${rantId}`}>Open the rant</a>
-        <span className="text-soft" role="status">{ed.error ? "" : ed.unsaved ? "Saving…" : "Saved"}</span>
-        {ed.error && <span role="alert" className="text-bad">Not saved: {ed.error} <button className="link" onClick={() => void ed.flush()}>Try again</button></span>}
-      </div>
-      {ed.decision.reviewed ? <Matrix decision={ed.decision} onEdit={ed.edit} chat={chat} /> : <Review decision={ed.decision} onEdit={ed.edit} />}
-    </>
+  const bar = (
+    <div className="flex items-center gap-4 text-sm">
+      <a className="link" href={`#/rant/${rantId}`}>Open the rant</a>
+      <span className="text-soft" role="status">{ed.error ? "" : ed.unsaved ? "Saving…" : "Saved"}</span>
+      {ed.error && <span role="alert" className="text-bad">Not saved: {ed.error} <button className="link" onClick={() => void ed.flush()}>Try again</button></span>}
+    </div>
   );
+  return ed.decision.reviewed ? <Matrix decision={ed.decision} onEdit={ed.edit} chat={chat} bar={bar} /> : <><div className="page">{bar}</div><Review decision={ed.decision} onEdit={ed.edit} /></>;
 }

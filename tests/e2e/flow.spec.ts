@@ -151,6 +151,9 @@ test("deleting asks first", async ({ page, rig }) => {
 test("text in a rant is shown as text, never run", async ({ page, rig }) => {
   await write(page, rig.url, `<img src=x onerror="document.title='hacked'"> tea or coffee`);
   await page.getByRole("button", { name: "Fill it in by hand" }).click();
+  await page.getByLabel("Add an option").fill("Tea");
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Why: Tea" }).click();
   await expect(page.getByLabel("Your words")).toContainText("<img src=x");
   expect(await page.title()).toBe("Rant Matrix");
 });

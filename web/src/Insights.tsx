@@ -16,7 +16,7 @@ export function Insights({ decision: d, ranking, onEdit }: { decision: Decision;
   const asked = questions.slice(0, 3);
   if (!asked.length && !chances.length && !solid.length) return null;
   return (
-    <div className="grid items-start gap-x-16 gap-y-10 border-t border-ink pt-8 md:grid-cols-2">
+    <div className="grid items-start gap-y-10">
       {asked.length + chances.length > 0 && (
         <section aria-label="Worth finding out">
           <h2 className="head">Worth finding out</h2>
@@ -26,7 +26,7 @@ export function Insights({ decision: d, ranking, onEdit }: { decision: Decision;
               <li key={p.outcomeId} className="grid grid-cols-[minmax(0,1fr)_9rem] items-center gap-4 py-3">
                 <span><strong className="font-semibold">{p.option}: how likely is “{p.outcome}”?</strong><span className="block text-soft">{chanceText(p)}.</span></span>
                 <select
-                  className="score h-11 w-full cursor-pointer rounded-[2px] px-3" data-v="?" aria-label={`Answer: how likely is ${p.outcome}, ${p.option}`} value=""
+                  className="score h-10 w-full cursor-pointer border-b-2 border-ink px-1" data-v="?" aria-label={`Answer: how likely is ${p.outcome}, ${p.option}`} value=""
                   onChange={(e) => onEdit({ type: "chance", optionId: p.optionId, outcomeId: p.outcomeId, chance: Number(e.target.value) })}
                 >
                   <option value="">Not said</option>
@@ -38,7 +38,7 @@ export function Insights({ decision: d, ranking, onEdit }: { decision: Decision;
               <li key={`${q.optionId}|${q.outcome?.id}|${q.factorId}`} className="grid grid-cols-[minmax(0,1fr)_9rem] items-center gap-4 py-3">
                 <span><strong className="font-semibold">{q.option}{q.outcome && `, ${q.outcome.name}`}: {q.factor}</strong><span className="block text-soft">{questionText(q)}</span></span>
                 <select
-                  className="score h-11 w-full cursor-pointer rounded-[2px] px-3" data-v="?" aria-label={`Answer: ${q.option}, ${q.outcome ? `${q.outcome.name}, ` : ""}${q.factor}`} value=""
+                  className="score h-10 w-full cursor-pointer border-b-2 border-ink px-1" data-v="?" aria-label={`Answer: ${q.option}, ${q.outcome ? `${q.outcome.name}, ` : ""}${q.factor}`} value=""
                   onChange={(e) => {
                     const value = Number(e.target.value) as ScoreValue;
                     onEdit(q.outcome ? { type: "outcome-score", optionId: q.optionId, outcomeId: q.outcome.id, factorId: q.factorId, value } : { type: "score", optionId: q.optionId, factorId: q.factorId, value });
@@ -61,7 +61,7 @@ export function Insights({ decision: d, ranking, onEdit }: { decision: Decision;
               <li key={s.optionId} className="grid grid-cols-[9rem_minmax(0,1fr)] items-center gap-4">
                 <span>{s.name}</span>
                 <span className="flex items-center gap-3 text-sm">
-                  <span aria-hidden className={`grow-bar h-4 shrink-0 ${s.optionId === ranking.leader?.optionId ? "bg-mark" : "bg-bar"}`} style={{ width: `${45 * s.share}%` }} />
+                  <span aria-hidden className={`grow-bar h-4 shrink-0 rounded-r-[3px] ${s.optionId === ranking.leader?.optionId ? "bg-ink" : "bg-bar"}`} style={{ width: `${45 * s.share}%` }} />
                   <span>{shareText(s.share)}</span>
                 </span>
               </li>

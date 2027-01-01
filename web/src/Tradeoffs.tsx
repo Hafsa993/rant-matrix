@@ -60,7 +60,7 @@ export function Tradeoffs({ decision: d, onEdit }: { decision: Decision; onEdit:
     );
   }
   return (
-    <section aria-label="Check your weights" className="border-t border-ink pt-8">
+    <section aria-label="Check your weights" >
       <h2 className="head">Check your weights</h2>
       {body}
     </section>
@@ -69,10 +69,10 @@ export function Tradeoffs({ decision: d, onEdit }: { decision: Decision; onEdit:
 
 function Bundle({ label, good, poor, onPick }: { label: string; good: Swing; poor: Swing; onPick: () => void }) {
   const line = (s: Swing, end: Swing["best"]) => (
-    <span className="block"><span className="font-display text-xl font-semibold">{s.name}: {scoreWord(end.value as ScoreValue)}</span> <span className="block text-sm text-soft">like “{end.option}”</span></span>
+    <span className="block"><span className="font-display text-xl font-bold">{s.name}: {scoreWord(end.value as ScoreValue)}</span> <span className="block text-sm text-soft">like “{end.option}”</span></span>
   );
   return (
-    <button className="grid cursor-pointer gap-3 rounded-[3px] border border-ink p-5 text-left hover:bg-wash" onClick={onPick}>
+    <button className="grid cursor-pointer gap-3 bg-sky p-5 text-left outline-ink hover:outline-2" onClick={onPick}>
       <span className="sr-only">Take {label}. </span>
       {line(good, good.best)}
       {line(poor, poor.worst)}
