@@ -3,8 +3,53 @@ const N = "shared/sentences.ts", O = "server/ollama.ts", X = "server/extract.ts"
 const M = "shared/merge.ts", T = "server/store.ts", W = "server/worker.ts", A = "server/app.ts", C = "web/src/api.ts";
 const V = "server/transcribe.ts", U = "server/audio.ts", L = "server/localAi.ts";
 const I = "shared/insight.ts", R = "shared/tradeoffs.ts", B = "server/advise.ts", H = "shared/chat.ts";
-const K = "shared/outcomes.ts", E = "shared/explain.ts";
+const K = "shared/outcomes.ts", E = "shared/explain.ts", P = "server/notes.ts";
 export const sets = {
+  step10: {
+    tests: { [P]: "tests/notes.test.ts", [X]: "tests/notes.test.ts", [I]: "tests/twice.test.ts", [D]: "tests/twice.test.ts tests/notes.test.ts", [M]: "tests/twice.test.ts tests/notes.test.ts", [E]: "tests/twice.test.ts tests/notes.test.ts" },
+    mutations: [
+      [X, "UNSAFE.test(heard) || ", ""],
+      [X, "|| CRISIS.test(heard) ?", "?"],
+      [X, "if (weighed) notesFor", "if (false) notesFor"],
+      [X, "&& { unbacked: true }", "&& {}"],
+      [X, "...(RATING[r.rating] !== null &&", "...(true &&"],
+      [P, 'onRetry: () => { text = ""; }', "onRetry: () => {}"],
+      [P, "!hits.some((i) => now.includes(i))", "true"],
+      [P, "|| COPIED.test(line)", ""],
+      [P, "if (FORM.test(line)) {", "if (false) {"],
+      [P, "(hits.length > 2 ? [] : hits)", "(hits)"],
+      [P, "names.length === 1 ? [0] : []", "[]"],
+      [P, "else if (hits.length) now = few(hits);", ""],
+      [P, "if (head) now = [head.i];", ""],
+      [P, "&& i !== last)", ")"],
+      [P, "if (pieces.length > 2) now = [];", ""],
+      [P, '? p : `${p}.`', "? p : p"],
+      [P, 'raw.replace(CITE, "")', "raw"],
+      [P, "=== 1;", ">= 1;"],
+      [P, "if ((found = headOf(rest))) bare = rest;", ""],
+      [P, "b.head.length - a.head.length", "0"],
+      [P, "(?<!\\\\w)(?:${full})", "(?:${full})"],
+      [P, "names[n - 1] ?? all", "names[n - 1]"],
+      [P, ">= MAX_NOTE", ">= MAX_NOTE * 2"],
+      [I, "within(x.evidence, y.evidence) || ", ""],
+      [I, "|| within(y.evidence, x.evidence)", ""],
+      [I, "Math.sign(x.value! - 3) === Math.sign(y.value! - 3) &&", ""],
+      [I, "s.value !== null && s.evidence.length)", "s.value !== null)"],
+      [I, "if (d.options.some((o) => isSplit(o, a.id) || isSplit(o, b.id))) return false;", ""],
+      [I, "both.length > 0 && both", "both"],
+      [I, "!areApart(d, from.id, into.id) &&", ""],
+      [I, "b.weight > a.weight ?", "b.weight < a.weight ?"],
+      [I, "q.from.weight + q.into.weight - p.from.weight - p.into.weight", "0"],
+      [I, ".filter((t) => t.headline !== now)", ""],
+      [D, "behindWeight(from.weight > f.weight ? from : f)", "behindWeight(f)"],
+      [D, "&& !areApart(d, e.a, e.b)", ""],
+      [D, "e.a !== e.b && factor(e.a)", "factor(e.a)"],
+      [M, "ns.toSorted((a, b) => b.weight - a.weight)[0]", "ns[0]"],
+      [M, "...behindWeight(n ?? o),", ""],
+      [E, 's?.origin === "ai" && (s.notes', "(s?.notes"],
+      [E, 'f?.weightOrigin === "ai" &&', "f &&"],
+    ],
+  },
   step9: {
     tests: { [B]: "tests/advise.test.ts", [A]: "tests/advise.test.ts", [O]: "tests/ollama.test.ts" },
     mutations: [
