@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { MAX_NAME_CHARS, type Edit } from "../../shared/edits.ts";
-import { tippingText, verdict } from "../../shared/explain.ts";
+import { aiSide, tippingText, verdict } from "../../shared/explain.ts";
 import { chanceText, chanceTippingPoints, countedTwice, gutText } from "../../shared/insight.ts";
 import { isSplit, outcomesOf } from "../../shared/outcomes.ts";
 import { drivers, parts, rank, tippingPoints, type Part, type RankedOption } from "../../shared/scoring.ts";
@@ -11,7 +11,7 @@ import { Insights } from "./Insights.tsx";
 import { Outcomes, ScoreSelect, SplitScores, WaysButton } from "./Outcomes.tsx";
 import { Tradeoffs } from "./Tradeoffs.tsx";
 
-export interface Source { label: string; evidence: number[]; origin: Origin }
+export interface Source { label: string; evidence: number[]; origin: Origin; /** Set when this is about a factor, or with an option, about a score. */ factorId?: string; optionId?: string }
 interface Props { decision: Decision; onEdit: (e: Edit) => void; chat?: ChatControls }
 
 export function Matrix({ decision: d, onEdit, chat }: Props) {
@@ -25,6 +25,9 @@ export function Matrix({ decision: d, onEdit, chat }: Props) {
   const { headline, detail } = verdict(ranking);
   const gut = useMemo(() => gutText(d), [d]);
   const twice = useMemo(() => countedTwice(d)[0], [d]);
+  // Looked up again each time, because you may change the score while it is open.
+  const ai = source?.factorId ? aiSide(d, source.factorId, source.optionId) : null;
+  const shown = source && source.optionId ? d.scores.find((x) => x.optionId === source.optionId && x.factorId === source.factorId) : undefined;
   const talk = () => {
     if (!chat!.view.messages.length && !chat!.busy) void chat!.send(RECOMMEND);
     requestAnimationFrame(() => document.getElementById("talk")?.scrollIntoView());
@@ -106,7 +109,7 @@ export function Matrix({ decision: d, onEdit, chat }: Props) {
                           <input type="checkbox" checked={f.dealbreaker} aria-label={`${f.name} is a must-have`} onChange={(e) => onEdit({ type: "dealbreaker", factorId: f.id, on: e.target.checked })} />
                           Must-have
                         </label>
-                        <Why item={{ label: f.name, ...f }} onShow={show} />
+                        <Why item={{ label: f.name, factorId: f.id, ...f }} onShow={show} />
                         <button className="quiet on-row" aria-label={`Remove factor ${f.name}`} onClick={() => onEdit({ type: "remove-factor", id: f.id })}>Remove</button>
                       </span>
                     </th>
@@ -119,7 +122,7 @@ export function Matrix({ decision: d, onEdit, chat }: Props) {
                         <td key={o.id} className="px-1 py-1 md:py-4" data-option={o.name}>
                           <ScoreSelect label={`${o.name}: ${f.name}`} value={v} onPick={(value) => onEdit({ type: "score", optionId: o.id, factorId: f.id, value })} />
                           <span className="flex flex-col items-start md:mt-1 md:flex-row md:gap-3">
-                            {s && v !== null && <Why item={{ label: `${o.name}, ${f.name}`, ...s }} onShow={show} />}
+                            {s && (v !== null || aiSide(d, f.id, o.id)) && <Why item={{ label: `${o.name}, ${f.name}`, ...s }} unknown={v === null} onShow={show} />}
                             {ways.length > 0 && <button className="quiet" aria-label={`${f.name} depends on how ${o.name} goes`} onClick={() => onEdit({ type: "outcome-score", optionId: o.id, outcomeId: ways[0]!.id, factorId: f.id, value: v })}>depends</button>}
                           </span>
                         </td>
@@ -139,11 +142,23 @@ export function Matrix({ decision: d, onEdit, chat }: Props) {
 
         <section ref={words} className="lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto" aria-label="Your words">
           <h2 className="head">Your words</h2>
-          <p className="mt-1 text-sm text-soft" aria-live="polite">{sourceText(source)}</p>
+          <p className="mt-1 text-sm text-soft" aria-live="polite">{sourceText(source && { ...source, ...(shown && { origin: shown.origin }) }, shown?.value === null)}</p>
           {source && <button className="link mt-2 lg:hidden" onClick={() => asked.current?.scrollIntoView({ block: "center" })}>Back to the matrix</button>}
           <p className="mt-4 leading-relaxed whitespace-pre-wrap">
-            {d.sentences.map((s, i) => <span key={i}>{source?.evidence.includes(i) ? <mark className="scroll-my-28">{s}</mark> : s} </span>)}
+            {d.sentences.map((s, i) => <span key={i}>{source?.evidence.includes(i) ? <mark className={ai ? "scroll-mt-28 scroll-mb-[45vh]" : "scroll-my-28"}>{s}</mark> : s} </span>)}
           </p>
+          {/* Stays in view however long the rant is. */}
+          {ai && (
+            <section aria-label="How the AI got here" className="sticky bottom-0 mt-6 max-h-[40vh] overflow-y-auto border-t border-line bg-bg pt-4 pb-3">
+              <h3 className="font-display font-semibold">How the AI got here</h3>
+              {ai.reason && <p className="mt-2">Its reason for the weight: {ai.reason}</p>}
+              {ai.unbacked && <p className="mt-2">It had no sentence of yours to back a score up, so this was left unknown.</p>}
+              {ai.notes && <>
+                <blockquote className="mt-2 border-l-2 border-line pl-3 break-words">{ai.notes}</blockquote>
+                <p className="mt-2 text-sm text-soft">These are the AI’s own notes. They don’t always show everything behind its answer.</p>
+              </>}
+            </section>
+          )}
         </section>
       </div>
 
@@ -185,16 +200,17 @@ export function Matrix({ decision: d, onEdit, chat }: Props) {
   );
 }
 
-function sourceText(s: Source | null) {
+function sourceText(s: Source | null, unknown: boolean) {
   if (!s) return "Choose “why” on anything to see what it came from.";
   if (s.evidence.length) return `Behind “${s.label}”:`;
+  if (unknown) return s.origin === "user" ? `You set “${s.label}” to unknown.` : `“${s.label}” is unknown. You didn’t say it clearly.`;
   return s.origin === "user" ? `You set “${s.label}” yourself.` : `“${s.label}” is a guess. You didn’t say it directly.`;
 }
 
-export function Why({ item, onShow }: { item: Source; onShow: (s: Source) => void }) {
-  const guess = item.origin === "ai" && item.evidence.length === 0;
+export function Why({ item, unknown = false, onShow }: { item: Source; unknown?: boolean; onShow: (s: Source) => void }) {
+  const guess = !unknown && item.origin === "ai" && item.evidence.length === 0;
   return (
-    <button className="quiet" aria-label={`Why: ${item.label}`} onClick={() => onShow({ label: item.label, evidence: item.evidence, origin: item.origin })}>
+    <button className="quiet" aria-label={`Why: ${item.label}`} onClick={() => onShow({ label: item.label, evidence: item.evidence, origin: item.origin, ...(item.factorId && { factorId: item.factorId }), ...(item.optionId && { optionId: item.optionId }) })}>
       {guess ? "guess" : "why"}
     </button>
   );
