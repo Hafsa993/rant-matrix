@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { splitSentences } from "../shared/sentences.ts";
 import { MAX_OUTCOMES } from "../shared/outcomes.ts";
-import type { Decision, Factor, Option, Outcome, Score, ScoreValue } from "../shared/types.ts";
+import type { Decision, Factor, Option, Outcome, Score } from "../shared/types.ts";
+import { listen, splitNotes } from "./notes.ts";
 import { askJson, ModelError, type Message, type ModelConfig, type Watch } from "./ollama.ts";
 
 const MAX_OPTIONS = 8;
@@ -143,6 +144,10 @@ JSON shape: {"options":[{"id":"O1","outcomes":[{"name":"...","sentences":[1],"ra
   return found;
 }
 
+/** The notes worth keeping, one for each factor. None at all if they touch on self-harm anywhere. */
+const notesFor = (heard: string, factors: Factor[]): string[] =>
+  UNSAFE.test(heard) || CRISIS.test(heard) ? factors.map(() => "") : splitNotes(heard, factors.map((f) => f.name));
+
 /** Asked on its own, so nothing about building a matrix can sway the answer. */
 export async function atRisk(rant: string, config: ModelConfig, signal?: AbortSignal, watch?: Watch): Promise<boolean> {
   return CRISIS.test(rant) || (await askJson(config, asker(splitSentences(rant))(safety), Safety, signal, watch)).at_risk;
@@ -190,6 +195,7 @@ export async function extract(rant: string, o: ExtractOptions): Promise<Extracti
   const scores: Score[] = [];
   if (factors.length) {
     o.onProgress?.(1, total, "Judging how much each thing matters");
+    const weighing = listen();
     const weighed = await attempt(() => askJson(o.config, ask(`How much does each of these matter to this person?
 ${list}
 
@@ -198,16 +204,18 @@ critical = they could not accept a bad result here. high = a major concern. medi
 reason: at most 12 words, addressed to them as "you".
 
 JSON shape: {"factors":[{"id":"F1","importance":"high","reason":"..."}]}
-Include every factor once.`), Weights, o.signal), "The AI couldn’t judge how much things matter, so every weight starts at 5.");
+Include every factor once.`), Weights, o.signal, weighing.watch), "The AI couldn’t judge how much things matter, so every weight starts at 5.");
     for (const w of weighed?.factors ?? []) {
       const f = factorAt(w.id);
       if (f) { f.weight = IMPORTANCE[w.importance]; f.reason = w.reason.trim().slice(0, 160); }
     }
+    if (weighed) notesFor(weighing.heard(), factors).forEach((n, i) => { if (n) factors[i]!.notes = n; });
     for (const f of factors) if (f.dealbreaker) f.weight = IMPORTANCE.critical;
 
     for (const [i, option] of options.entries()) {
       o.onProgress?.(i + 2, total, `Scoring “${option.name}”`);
       const others = options.filter((x) => x !== option).map((x) => `"${x.name}"`).join(", ");
+      const rating = listen();
       const rated = await attempt(() => askJson(o.config, ask(`Rate only this option: "${option.name}". The other options are ${others}; do not rate those.
 Factors:
 ${list}
@@ -216,16 +224,17 @@ For each factor, how good would this option be FOR THE PERSON? "very good" alway
 Cite the sentences that tell you. If the rant doesn't say or clearly imply how this option does on a factor, use "unknown" with no sentences. Never guess from general knowledge.
 
 JSON shape: {"ratings":[{"id":"F1","rating":"good","sentences":[2]}]}
-Include every factor once.`), Ratings, o.signal), `The AI couldn’t score “${option.name}”, so its scores are unknown.`);
-      const given = new Map<Factor, { value: ScoreValue | null; evidence: number[] }>();
+Include every factor once.`), Ratings, o.signal, rating.watch), `The AI couldn’t score “${option.name}”, so its scores are unknown.`);
+      const given = new Map<Factor, Pick<Score, "value" | "evidence" | "unbacked">>();
       for (const r of rated?.ratings ?? []) {
         const f = factorAt(r.id);
         const evidence = uniqueSentences(r.sentences, sentences.length);
         // A rating with nothing behind it is a guess, so it stays unknown.
-        if (f && !given.has(f)) given.set(f, evidence.length && RATING[r.rating] !== null ? { value: RATING[r.rating], evidence } : { value: null, evidence: [] });
+        if (f && !given.has(f)) given.set(f, evidence.length && RATING[r.rating] !== null ? { value: RATING[r.rating], evidence } : { value: null, evidence: [], ...(RATING[r.rating] !== null && { unbacked: true }) });
       }
-      for (const f of factors)
-        scores.push({ optionId: option.id, factorId: f.id, origin: "ai", ...(given.get(f) ?? { value: null, evidence: [] }) });
+      const notes = rated ? notesFor(rating.heard(), factors) : [];
+      for (const [j, f] of factors.entries())
+        scores.push({ optionId: option.id, factorId: f.id, origin: "ai", ...(given.get(f) ?? { value: null, evidence: [] }), ...(notes[j] && { notes: notes[j] }) });
     }
 
     o.onProgress?.(total - 1, total, "Checking what could go either way");
