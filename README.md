@@ -79,8 +79,6 @@ All optional, as environment variables:
 
 ## Development
 
-New to the code? Start with [ARCHITECTURE.md](ARCHITECTURE.md).
-
 | Command | Does |
 |---|---|
 | `npm run check` | types, unit tests, build and browser tests, all at once |

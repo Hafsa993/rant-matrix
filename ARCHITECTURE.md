@@ -1,8 +1,8 @@
 # Architecture
 
-This is for someone new to the project. It explains what the app does, how the pieces fit together, why they are built that way, and how to change them safely. The [README](README.md) covers using and installing the app.
+This explains what the app does, how the pieces fit together, why they are built that way, and how to change them safely. The [README](README.md) covers using and installing the app.
 
-**If you only have an hour:** read sections 1 to 4, get the app running with section 2, then open `shared/types.ts` and `shared/scoring.ts`. Use the rest as reference when you touch that part.
+**Short on time?** Read sections 1, 3 and 6, then look at `shared/types.ts` and `shared/scoring.ts`.
 
 1. [What the app does](#1-what-the-app-does)
 2. [Get it running](#2-get-it-running)
@@ -647,9 +647,8 @@ Add its name to `JobView` in `shared/api.ts` and a handler in `buildApp`. The ty
 **Another AI model**
 Set `RANT_MODEL`. If the model "thinks" before answering, `thinking()` in `ollama.ts` may need a case for it. Run both trials before making it the default.
 
-**Good first tasks**
-- Fix the cancelled recording described in section 17. It touches the screen, the job state and a browser test, but it's small.
-- Add your own rant with an answer key to `trial/rants.ts`. A unit test in `grade.test.ts` expects exactly 23, so update that too.
+**Another trial rant**
+Add it with an answer key to `trial/rants.ts`. A unit test in `grade.test.ts` expects exactly 23, so update that too.
 
 ## 17. Known limits
 
