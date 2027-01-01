@@ -26,11 +26,15 @@ export function rantState(r: RantView): string {
   if (r.job?.state === "queued") return "Waiting its turn";
   if (r.job?.state === "running") return r.job.label;
   if (r.job?.state === "failed") return `Stopped: ${r.job.error}`;
+  if (r.outcome === "crisis") return "Support lines are inside";
   if (r.decisionId) return "Decision ready";
   if (r.outcome === "no-decision") return "No decision found";
   if (r.source !== "typed" && r.text) return "Transcribed. Check it, then build the matrix";
   return "Not analysed yet";
 }
+
+/** Only these show how they came out. Someone at risk gets support first, even if there is a matrix from before. */
+const settled = (r: RantView) => !active(r) && r.job?.state !== "failed" && r.outcome !== "crisis";
 
 export function Home() {
   const [rants, setRants] = useState<RantView[] | null>(null);
@@ -95,10 +99,10 @@ export function Home() {
           <ul className={shown.length ? "grid gap-x-6 gap-y-8 sm:grid-cols-2 lg:grid-cols-3" : ""} aria-label="Your rants" hidden={!shown.length}>
             {shown.map((r) => (
               <li key={r.id}>
-                <a className="group grid gap-1" href={r.decisionId && !active(r) ? `#/decision/${r.decisionId}` : `#/rant/${r.id}`}>
-                  <Scene result={active(r) || r.job?.state === "failed" ? undefined : results[r.decisionId ?? ""]} />
+                <a className="group grid gap-1" href={r.decisionId && !active(r) && r.outcome !== "crisis" ? `#/decision/${r.decisionId}` : `#/rant/${r.id}`}>
+                  <Scene result={settled(r) ? results[r.decisionId ?? ""] : undefined} />
                   <span className="mt-2 line-clamp-2 decoration-2 underline-offset-4 group-hover:underline font-display text-2xl leading-tight font-bold">{r.title ?? (r.text.slice(0, 140) || "Voice memo")}</span>
-                  <span>{(!active(r) && r.job?.state !== "failed" && results[r.decisionId ?? ""]?.text) || rantState(r)}</span>
+                  <span>{(settled(r) && results[r.decisionId ?? ""]?.text) || rantState(r)}</span>
                   <time className="text-sm text-soft" dateTime={new Date(r.createdAt).toISOString()}>{new Date(r.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</time>
                 </a>
               </li>

@@ -654,10 +654,9 @@ Set `RANT_MODEL`. If the model "thinks" before answering, `thinking()` in `ollam
 ## 17. Known limits
 
 - **Cancelling a transcription leaves the recording stuck.** The rant keeps its recording, but "Try the recording again" appears only after a *failure*, and adding another is blocked while one is waiting. The fix belongs in `RantScreen.tsx`: offer the button after a cancel too.
-- **If you re-read a rant that already has a matrix and it comes out as a crisis or as venting, the old matrix stays.** The home page still says "Decision ready" and links to it.
-- **On the home page, a crisis rant is labelled "Not analysed yet"** if it was typed, or "Transcribed…" if it was spoken. `rantState` in `Home.tsx` has no case for it.
+- **If you re-read a rant that already has a matrix and it comes out as venting, the old matrix stays**, and the home page still shows its result. If it comes out as a crisis, the home page leads to the support lines and hides the result. The old matrix is kept there behind a small link.
 - The AI makes mistakes. On the 20 test rants it got 57 of 65 scores right, and those rants helped tune the prompts, so expect a little worse on new ones.
-- About 1 in 25 lines of the AI's notes is shown under the wrong factor: 14 of 335 on eight rants that weren't used to write the rules, counted by hand by Claude.
+- About 1 in 25 lines of the AI's notes is shown under the wrong factor: 14 of 335 on eight rants that weren't used to write the rules, judged by an AI (Claude), not by a person.
 - It sometimes drops an option that breaks a limit you stated, when it should show it as ruled out.
 - Each option's outcomes are separate. If one event, such as a recession, would affect several options, the app can't link them. Nor can one uncertain thing lead to another.
 - The chat remembers the last 12 messages, and each decision has one conversation.

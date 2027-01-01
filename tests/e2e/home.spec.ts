@@ -35,3 +35,18 @@ test("home says how a decision came out, but not before you've checked it", asyn
   await expect(row("Not checked yet")).toContainText("Ready for you to check");
   await expect(row("Not checked yet")).not.toContainText("Too close");
 });
+
+test("a rant that turns out to be a crisis leads to support, not to its old result", async ({ page, rig }) => {
+  await page.goto(rig.url);
+  await page.getByRole("button", { name: "See an example" }).click();
+  await expect(page.getByRole("region", { name: "Result" })).toBeVisible();
+  const { id } = rig.store.rants()[0]!;
+  rig.store.setOutcome(id, "crisis"); // as when reading it again finds someone at risk
+  await page.goto(`${rig.url}/#/`);
+  const row = page.getByRole("list", { name: "Your rants" }).getByRole("listitem");
+  await expect(row).toContainText("Support lines are inside");
+  await expect(row).not.toContainText("Too close to call");
+  await expect(row.locator(".floor")).toHaveCount(0);
+  await row.getByRole("link").click();
+  await expect(page.getByRole("heading", { name: /really heavy/ })).toBeVisible();
+});
