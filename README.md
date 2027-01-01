@@ -3,6 +3,10 @@
 Rant about a decision, by voice or typing. Get back your options, what matters to you, and sliders to weigh it up.
 Everything runs on this computer: no accounts, no cloud, and it works offline.
 
+![A job decision shown as three towers. As the weight of Pay goes down and up, the towers change height and the lead changes. Choosing “why” shows the sentence behind the weight.](docs/demo.gif)
+
+Each option is a tower, and each thing that matters is a floor in it. Striped floors are things you don't know yet. To try it yourself, choose **See an example** on the home page.
+
 ## Use it
 
 Double-click **Start Rant Matrix.cmd**. Your browser opens at http://127.0.0.1:4317. Close the black window to stop.
@@ -56,6 +60,7 @@ New to the code? Start with [ARCHITECTURE.md](ARCHITECTURE.md).
 | `npx tsx trial/chat.ts` | has short conversations with the real AI and checks its answers |
 | `npx tsx trial/voice.ts` | compares speech models on spoken rants |
 | `SHOTS=<folder> npx playwright test shots` | photographs every screen for a design review |
+| `DEMO=docs/demo.gif npx playwright test demo` | records the demo above again, from the built-in example |
 
 ### Which AI model
 
