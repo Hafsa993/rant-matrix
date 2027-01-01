@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { MAX_NAME_CHARS, type Edit } from "../../shared/edits.ts";
 import { tippingText, verdict } from "../../shared/explain.ts";
-import { chanceText, chanceTippingPoints, gutText } from "../../shared/insight.ts";
+import { chanceText, chanceTippingPoints, countedTwice, gutText } from "../../shared/insight.ts";
 import { isSplit, outcomesOf } from "../../shared/outcomes.ts";
 import { drivers, parts, rank, tippingPoints, type Part, type RankedOption } from "../../shared/scoring.ts";
 import type { Decision, Origin } from "../../shared/types.ts";
@@ -24,6 +24,7 @@ export function Matrix({ decision: d, onEdit, chat }: Props) {
   const why = useMemo(() => drivers(d), [d]);
   const { headline, detail } = verdict(ranking);
   const gut = useMemo(() => gutText(d), [d]);
+  const twice = useMemo(() => countedTwice(d)[0], [d]);
   const talk = () => {
     if (!chat!.view.messages.length && !chat!.busy) void chat!.send(RECOMMEND);
     requestAnimationFrame(() => document.getElementById("talk")?.scrollIntoView());
@@ -50,6 +51,16 @@ export function Matrix({ decision: d, onEdit, chat }: Props) {
         <ol className="mt-8 grid gap-4" aria-label="Ranking">
           {ranking.ranked.map((r) => <RankRow key={r.optionId} row={r} made={parts(d, r.optionId)} lead={r === ranking.leader} />)}
         </ol>
+        {twice && (
+          <section aria-label="Counted twice?" className="mt-8 max-w-prose">
+            <h2 className="head">Counted twice?</h2>
+            <p className="mt-1">“{twice.into.name}” and “{twice.from.name}” rest on the same words. If they’re one thing, the result becomes: {twice.headline}.</p>
+            <div className="mt-3 flex flex-wrap gap-3">
+              <button className="btn" onClick={() => onEdit({ type: "merge-factors", from: twice.from.id, into: twice.into.id })}>Join them</button>
+              <button className="btn" onClick={() => onEdit({ type: "keep-apart", a: twice.into.id, b: twice.from.id })}>They’re different</button>
+            </div>
+          </section>
+        )}
         {chat && d.options.length > 1 && (chat.model === "ready" || chat.view.messages.length > 0) && (
           <button className="btn-main mt-8" onClick={talk}>{chat.view.messages.length ? "Back to your conversation" : "Get the AI’s recommendation"}</button>
         )}
