@@ -75,3 +75,7 @@ Both ran the same 20 rants on 23 December 2026, before options could have outcom
 | Typical time, plugged in | 88 s | 65 s |
 
 qwen3:8b misses less but more often scores things backwards. To try it, set `RANT_MODEL=qwen3:8b`.
+
+## Licence
+
+[MIT](LICENSE). The AI models and tools you download separately have their own licences.
