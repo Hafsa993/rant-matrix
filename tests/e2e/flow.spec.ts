@@ -25,6 +25,18 @@ test("a typed rant becomes a reviewed, saved matrix", async ({ page, rig }) => {
   await expect(page.getByLabel("Weight of Friendship")).toHaveValue("8");
 });
 
+test("the matrix opens even if it was ready before the rant's page had loaded", async ({ page, rig }) => {
+  await page.route("**/api/rants/*", async (r) => {
+    await expect.poll(() => rig.store.rants()[0]?.job?.state).toBe("done");
+    await r.continue();
+  });
+  await write(page, rig.url);
+  await build(page);
+  await expect(page.getByRole("heading", { name: "Did I hear that right?" })).toBeVisible();
+  await page.goto(`${rig.url}/#/rant/${rig.store.rants()[0]!.id}`);
+  await expect(page.getByRole("link", { name: "Back to the matrix" })).toBeVisible(); // opening the rant yourself stays on the rant
+});
+
 test("reading again keeps changes and asks for a fresh review", async ({ page, rig }) => {
   await write(page, rig.url);
   await build(page);

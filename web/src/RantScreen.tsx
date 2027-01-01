@@ -8,6 +8,8 @@ import { active, usePoll } from "./Home.tsx";
 import { mayDrop, VoiceInput, type Held } from "./VoiceInput.tsx";
 
 const DRAFT = "rant-draft";
+/** A new rant you just asked to have read. It moves to its own page, and the work may be done before that page has loaded. */
+let started = "";
 
 export function RantScreen({ id }: { id?: string }) {
   const [rant, setRant] = useState<RantView | null>(null);
@@ -25,7 +27,7 @@ export function RantScreen({ id }: { id?: string }) {
   const base = useRef("");
   const saves = useRef(0);
   const loaded = useRef(false);
-  const working = useRef(false);
+  const working = useRef(!!id && id === started);
   /** What a reload did to your unsaved typing, to say again once the progress screen is gone. */
   const told = useRef<string | null>(null);
 
@@ -36,6 +38,7 @@ export function RantScreen({ id }: { id?: string }) {
     try {
       const r = await api.rant(id);
       if (saves.current !== before) return true; // this may be from before your text was saved
+      started = "";
       setRant(r);
       const unsaved = !!typed.current.trim() && typed.current !== base.current && typed.current !== r.text;
       if (!unsaved) told.current = null;
@@ -103,7 +106,10 @@ export function RantScreen({ id }: { id?: string }) {
       if (active(r) && holding.current === "kept") setHeld(null); // you agreed to go on without it
       setRant(r);
       setRestarts((n) => n + 1);
-      if (!id) go(`/rant/${r.id}`);
+      if (!id) {
+        if (active(r)) started = r.id;
+        go(`/rant/${r.id}`);
+      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
