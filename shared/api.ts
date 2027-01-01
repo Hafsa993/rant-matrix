@@ -37,6 +37,7 @@ const edits = z.discriminatedUnion("type", [
   z.object({ type: z.enum(["rename-option", "rename-factor", "add-option", "add-factor"]), id, name }),
   z.object({ type: z.enum(["remove-option", "remove-factor"]), id }),
   z.object({ type: z.enum(["merge-options", "merge-factors"]), from: id, into: id }),
+  z.object({ type: z.literal("keep-apart"), a: id, b: id }),
 ]);
 export const EditSchema: z.ZodType<Edit> = edits;
 /** Fails to compile when a kind of edit is missing above, because the server would refuse to save it. */

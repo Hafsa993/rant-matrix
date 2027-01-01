@@ -66,4 +66,6 @@ export interface Decision {
   reviewed: boolean;
   /** The option you hoped for before seeing the result; null if you didn't know. Missing if you weren't asked. */
   gut?: string | null;
+  /** Pairs of factors you said are different things, by id, so you aren’t asked again. */
+  apart?: [string, string][];
 }

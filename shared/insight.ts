@@ -1,8 +1,8 @@
-import { applyEdit } from "./edits.ts";
-import { scoreWord } from "./explain.ts";
-import { answers, chances, outcomesOf } from "./outcomes.ts";
+import { applyEdit, areApart } from "./edits.ts";
+import { scoreWord, verdict } from "./explain.ts";
+import { answers, chances, isSplit, outcomesOf } from "./outcomes.ts";
 import { EPS, FAIL_AT, MAX_WEIGHT, rank } from "./scoring.ts";
-import type { Decision, ScoreValue } from "./types.ts";
+import type { Decision, Factor, ScoreValue } from "./types.ts";
 
 /** An unknown whose answer could change the winner. */
 export interface OpenQuestion {
@@ -48,6 +48,30 @@ export function openQuestions(d: Decision): OpenQuestion[] {
   return found
     .sort((a, b) => b.flips.length - a.flips.length || b.weight - a.weight)
     .map(({ weight: _, ...q }) => q);
+}
+
+/** Two factors that may be one thing counted twice. */
+export interface Twice { from: { id: string; name: string }; into: { id: string; name: string }; /** The headline if they were one. */ headline: string }
+
+/**
+ * Factors that rest on the same words and point the same way for every option, when joining them would change the result.
+ * One sentence can hold two separate things, so this is only ever a question. Heaviest pair first.
+ */
+export function countedTwice(d: Decision): Twice[] {
+  const now = verdict(rank(d)).headline;
+  const known = (o: string, f: string) => d.scores.find((s) => s.optionId === o && s.factorId === f && s.value !== null && s.evidence.length);
+  const within = (a: number[], b: number[]) => a.every((n) => b.includes(n));
+  const alike = (a: Factor, b: Factor) => {
+    if (d.options.some((o) => isSplit(o, a.id) || isSplit(o, b.id))) return false;
+    const both = d.options.flatMap((o) => { const x = known(o.id, a.id); const y = known(o.id, b.id); return x && y ? [{ x, y }] : []; });
+    return both.length > 0 && both.every(({ x, y }) => Math.sign(x.value! - 3) === Math.sign(y.value! - 3) && (within(x.evidence, y.evidence) || within(y.evidence, x.evidence)));
+  };
+  return d.factors
+    .flatMap((a, i) => d.factors.slice(i + 1).map((b) => (b.weight > a.weight ? { from: a, into: b } : { from: b, into: a })))
+    .filter(({ from, into }) => !areApart(d, from.id, into.id) && alike(from, into))
+    .sort((p, q) => q.from.weight + q.into.weight - p.from.weight - p.into.weight)
+    .map(({ from, into }) => ({ from: { id: from.id, name: from.name }, into: { id: into.id, name: into.name }, headline: verdict(rank(applyEdit(d, { type: "merge-factors", from: from.id, into: into.id }))).headline }))
+    .filter((t) => t.headline !== now);
 }
 
 /** What each answer would mean, in words. */

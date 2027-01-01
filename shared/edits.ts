@@ -23,7 +23,9 @@ export type Edit =
   | { type: "remove-option"; id: string }
   | { type: "remove-factor"; id: string }
   | { type: "merge-options"; from: string; into: string }
-  | { type: "merge-factors"; from: string; into: string };
+  | { type: "merge-factors"; from: string; into: string }
+  /** Two factors that rest on the same words are different things after all. */
+  | { type: "keep-apart"; a: string; b: string };
 
 /** Longest title or name that can be saved. */
 export const MAX_NAME_CHARS = 200;
@@ -57,6 +59,8 @@ const setShared = (scores: Score[], next: Score): Score[] => {
   const at = scores.findIndex((s) => s.optionId === next.optionId && s.factorId === next.factorId);
   return at < 0 ? [...scores, next] : scores.with(at, { ...next, evidence: scores[at]!.evidence });
 };
+
+export const areApart = (d: Decision, a: string, b: string) => !!d.apart?.some((p) => p.includes(a) && p.includes(b));
 
 /** Forgets the gut answer if it was about an option that is going away. */
 export function withoutGut(d: Decision, optionId: string): Decision {
@@ -217,5 +221,7 @@ export function applyEdit(d: Decision, e: Edit): Decision {
         scores: moveScores(d.scores, "factorId", from.id, into.id),
       };
     }
+    case "keep-apart":
+      return e.a !== e.b && factor(e.a) && factor(e.b) && !areApart(d, e.a, e.b) ? { ...d, apart: [...(d.apart ?? []), [e.a, e.b]] } : d;
   }
 }
