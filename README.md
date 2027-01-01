@@ -12,7 +12,7 @@ Each option is a tower, and each thing that matters is a floor in it. Striped fl
 You need Windows and [Node.js](https://nodejs.org) 22.13 or newer.
 
 1. **Download it:** choose **Code → Download ZIP** at the top of this page and unpack it, or run `git clone https://github.com/Hafsa993/rant-matrix.git`.
-2. **Start it:** double-click **Start Rant Matrix.cmd** in that folder. The first start needs the internet and takes longer. Your browser then opens at http://127.0.0.1:4317. Close the black window to stop.
+2. **Start it:** double-click **Start Rant Matrix.cmd** in that folder. Windows may ask first, because it was downloaded. The first start needs the internet and takes longer. Your browser then opens at http://127.0.0.1:4317. Close the black window to stop.
 3. **Look around:** choose **See an example** on the home page, or type a rant and choose **Fill it in by hand**. Both work without the AI.
 
 For a desktop icon, double-click **Add Desktop Icon.cmd** once. Do it again if you move the folder.
