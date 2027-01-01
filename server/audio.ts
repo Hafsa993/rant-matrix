@@ -9,6 +9,7 @@ import type { Store } from "./store.ts";
 import { isAudio, VoiceError } from "./transcribe.ts";
 
 export const MAX_AUDIO_BYTES = 500_000_000;
+const UNSUPPORTED = "That file type isn’t supported. Try M4A, MP3 or WAV.";
 
 /** Holds working copies of recordings until they have been turned into text. */
 export class AudioShelf {
@@ -20,7 +21,7 @@ export class AudioShelf {
 
   /** Saves a recording and queues it. With `rantId`, the words are added to that rant. Returns the rant's id. */
   async add(input: Readable, name: string, source: Source, rantId?: string): Promise<string | null> {
-    if (!isAudio(name)) throw new VoiceError("That file type isn’t supported. Try M4A, MP3 or WAV.");
+    if (!isAudio(name)) throw new VoiceError(UNSUPPORTED);
     const file = `${crypto.randomUUID()}${extname(name).toLowerCase()}`;
     const path = join(this.dir, file);
     const hash = createHash("sha256");
@@ -77,7 +78,10 @@ export class Inbox {
   private async take(path: string) {
     this.problems.delete(path);
     try {
-      if (existsSync(path)) await this.shelf.add(createReadStream(path), basename(path), "inbox");
+      if (!existsSync(path)) return;
+      // Checked before opening: a file that is opened but never read stays open, and an error in it would end the app.
+      if (!isAudio(path)) throw new VoiceError(UNSUPPORTED);
+      await this.shelf.add(createReadStream(path), basename(path), "inbox");
     } catch (e) {
       this.problems.set(path, { name: basename(path), reason: e instanceof VoiceError ? e.message : "This file couldn’t be opened." });
     }

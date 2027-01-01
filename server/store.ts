@@ -17,6 +17,7 @@ export class Store {
     if (file !== ":memory:") mkdirSync(dirname(file), { recursive: true });
     this.db = new DatabaseSync(file);
     this.db.exec(`
+      PRAGMA busy_timeout = 5000;
       PRAGMA journal_mode = WAL;
       PRAGMA foreign_keys = ON;
       PRAGMA secure_delete = ON;
@@ -34,20 +35,23 @@ export class Store {
         label TEXT NOT NULL DEFAULT '', error TEXT
       ) STRICT;
     `);
-    const { user_version: version } = this.get("PRAGMA user_version") as { user_version: number };
-    if (version < 1) this.db.exec(`
-      ALTER TABLE rants ADD COLUMN audio TEXT;
-      ALTER TABLE rants ADD COLUMN audio_hash TEXT;
-      CREATE TABLE seen_audio (hash TEXT PRIMARY KEY) STRICT;
-      PRAGMA user_version = 1;
-    `);
-    if (version < 2) this.db.exec(`
-      CREATE TABLE messages (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, rant_id TEXT NOT NULL REFERENCES rants(id) ON DELETE CASCADE,
-        role TEXT NOT NULL, text TEXT NOT NULL, crisis INTEGER NOT NULL, changes TEXT NOT NULL, basis TEXT NOT NULL
-      ) STRICT;
-      PRAGMA user_version = 2;
-    `);
+    // All or nothing, so an upgrade that is cut short can be done again.
+    this.tx(() => {
+      const { user_version: version } = this.get("PRAGMA user_version") as { user_version: number };
+      if (version < 1) this.db.exec(`
+        ALTER TABLE rants ADD COLUMN audio TEXT;
+        ALTER TABLE rants ADD COLUMN audio_hash TEXT;
+        CREATE TABLE seen_audio (hash TEXT PRIMARY KEY) STRICT;
+        PRAGMA user_version = 1;
+      `);
+      if (version < 2) this.db.exec(`
+        CREATE TABLE messages (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, rant_id TEXT NOT NULL REFERENCES rants(id) ON DELETE CASCADE,
+          role TEXT NOT NULL, text TEXT NOT NULL, crisis INTEGER NOT NULL, changes TEXT NOT NULL, basis TEXT NOT NULL
+        ) STRICT;
+        PRAGMA user_version = 2;
+      `);
+    });
     // Work that was interrupted by closing the app starts again.
     this.db.exec("UPDATE jobs SET state = 'queued', done = 0 WHERE state = 'running'; UPDATE jobs SET label = '' WHERE type = 'chat'");
   }
@@ -77,7 +81,8 @@ export class Store {
     this.run("INSERT INTO rants (id, text, source, created_at) VALUES (?, ?, ?, ?)", id, text, source, now);
     return id;
   }
-  setText(id: string, text: string) { return this.run("UPDATE rants SET text = ? WHERE id = ?", text, id) > 0; }
+  /** With `was`, only if that is still the text. */
+  setText(id: string, text: string, was: string | null = null) { return this.run("UPDATE rants SET text = ? WHERE id = ? AND text = coalesce(?, text)", text, id, was) > 0; }
   setOutcome(id: string, outcome: RantView["outcome"]) { this.run("UPDATE rants SET outcome = ? WHERE id = ?", outcome, id); }
   /** Overwrites the deleted text on disk, including the recent-changes log. */
   deleteRant(id: string) {
@@ -101,11 +106,14 @@ export class Store {
     id: r.job_id as string, type: r.type as JobView["type"], state: r.state as JobState,
     done: r.done as number, total: r.total as number, label: r.label as string, error: r.error as string | null,
   });
+  /** Shows the job that is open, the one that runs first if there are more, and otherwise the newest. */
   private static VIEW = `
     SELECT r.*, d.id AS decision_id, json_extract(d.doc, '$.title') AS title,
       j.id AS job_id, j.type, j.state, j.done, j.total, j.label, j.error
     FROM rants r LEFT JOIN decisions d ON d.rant_id = r.id
-    LEFT JOIN jobs j ON j.seq = (SELECT max(seq) FROM jobs WHERE rant_id = r.id AND type != 'chat')`;
+    LEFT JOIN jobs j ON j.seq = coalesce(
+      (SELECT min(seq) FROM jobs WHERE rant_id = r.id AND type != 'chat' AND state IN ('queued', 'running')),
+      (SELECT max(seq) FROM jobs WHERE rant_id = r.id AND type != 'chat'))`;
   rants() { return (this.db.prepare(`${Store.VIEW} ORDER BY r.created_at DESC, r.rowid DESC`).all() as Row[]).map(this.view); }
   rant(id: string) { const r = this.get(`${Store.VIEW} WHERE r.id = ?`, id); return r ? this.view(r) : null; }
 
@@ -187,10 +195,10 @@ export class Store {
 
   // --- jobs ---
   openJobs(rantId: string) { return (this.db.prepare("SELECT id FROM jobs WHERE rant_id = ? AND state IN ('queued', 'running')").all(rantId) as Row[]).map((r) => r.id as string); }
-  /** Queues work for a rant, or returns the job already waiting or running. Chat has its own place, so it never stands in for reading the rant. */
+  /** Queues work for a rant, or returns the job of that type already waiting or running. */
   queue(rantId: string, type: Job["type"]): string {
     return this.tx(() => {
-      const open = this.get("SELECT id FROM jobs WHERE rant_id = ? AND state IN ('queued', 'running') AND (type = 'chat') = ?", rantId, Number(type === "chat"));
+      const open = this.get("SELECT id FROM jobs WHERE rant_id = ? AND state IN ('queued', 'running') AND type = ?", rantId, type);
       if (open) return open.id as string;
       const id = crypto.randomUUID();
       this.run("INSERT INTO jobs (id, rant_id, type, state, label) VALUES (?, ?, ?, 'queued', ?)", id, rantId, type, type === "chat" ? "" : "Waiting");

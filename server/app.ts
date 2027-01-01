@@ -2,17 +2,17 @@ import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
 import Fastify from "fastify";
-import { ChatBody, EditsBody, RantBody, type Status } from "../shared/api.ts";
-import { fingerprint, type ChatPhase, type ChatProgress } from "../shared/chat.ts";
+import { ChatBody, EditsBody, RantBody, RantTextBody, WakeBody, type Status } from "../shared/api.ts";
+import { fingerprint, MAX_MESSAGE_CHARS, type ChatPhase, type ChatProgress } from "../shared/chat.ts";
 import { sampleDecision } from "../shared/sample.ts";
 import { splitSentences } from "../shared/sentences.ts";
 import type { Decision } from "../shared/types.ts";
-import { advise } from "./advise.ts";
+import { advise, prompt } from "./advise.ts";
 import { AudioShelf, Inbox, MAX_AUDIO_BYTES } from "./audio.ts";
-import { extract } from "./extract.ts";
-import { load, modelStatus, type ModelConfig } from "./ollama.ts";
+import { CRISIS, extract, TOO_LONG } from "./extract.ts";
+import { lengthOf, load, modelStatus, type ModelConfig } from "./ollama.ts";
 import type { Store } from "./store.ts";
-import { transcribe, VoiceError, voiceReady, type VoiceConfig } from "./transcribe.ts";
+import { clearLeftovers, transcribe, VoiceError, voiceReady, type VoiceConfig } from "./transcribe.ts";
 import { Worker } from "./worker.ts";
 
 export interface AppOptions { store: Store; model: ModelConfig; /** Ports the app may be opened on. */ ports: number[];
@@ -24,7 +24,7 @@ export interface AppOptions { store: Store; model: ModelConfig; /** Ports the ap
 }
 
 const blank = (title: string, sentences: string[]): Decision => ({
-  id: crypto.randomUUID(), title, sentences, options: [], factors: [], scores: [], removed: [], warnings: [], reviewed: true,
+  id: crypto.randomUUID(), title, titleOrigin: "ai", sentences, options: [], factors: [], scores: [], removed: [], warnings: [], reviewed: true,
 });
 
 export function buildApp({ store, model, ports, voice, audioDir, inboxDir, inboxSettleMs }: AppOptions) {
@@ -69,7 +69,10 @@ export function buildApp({ store, model, ports, voice, audioDir, inboxDir, inbox
       store.addMessage(job.rantId, { role: "assistant", ...answer, basis: fingerprint(d) });
     },
   });
-  const shelf = new AudioShelf(store, audioDir, () => worker.wake());
+  clearLeftovers(voice.tempDir);
+  // Memos can arrive before the AI is up. They are saved, but no work starts until the app is ready.
+  let started = false;
+  const shelf = new AudioShelf(store, audioDir, () => { if (started) worker.wake(); });
   const inbox = inboxDir ? new Inbox(inboxDir, shelf, inboxSettleMs) : null;
 
   // Only pages served by this app may talk to it, whatever site is open in another tab.
@@ -96,20 +99,28 @@ export function buildApp({ store, model, ports, voice, audioDir, inboxDir, inbox
     inbox: inbox && { path: inbox.dir, problems: [...inbox.problems.values()] },
   }));
   /** Loads the AI before it's needed, so the wait is over by the time you ask. Not while other work is running, which may need the memory. */
-  app.post("/api/wake", async () => {
-    if (!worker.busy) void load(model).catch(() => {}); // the chat itself says so if the AI can't run
+  app.post("/api/wake", async (req) => {
+    const found = store.decision(WakeBody.safeParse(req.body).data?.decision ?? "");
+    // Room for the longest message too, so that sending one doesn't load it all again.
+    const chars = found ? lengthOf(prompt(found.decision, store.chat(found.rantId).messages)) + MAX_MESSAGE_CHARS : 0;
+    if (!worker.busy) void load(model, undefined, chars).catch(() => {}); // the chat itself says so if the AI can't run
     return { ok: true };
   });
+  const badText = (error?: { issues: { code: string }[] }) => ({ error: error?.issues.some((i) => i.code === "too_big") ? TOO_LONG : "Write something first." });
   app.post("/api/rants", async (req, reply) => {
     const body = RantBody.safeParse(req.body);
-    if (!body.success || !body.data.text.trim()) return reply.code(400).send({ error: "Write something first." });
+    if (!body.success || !body.data.text.trim()) return reply.code(400).send(badText(body.error));
     return store.rant(store.addRant(body.data.text, body.data.source));
   });
   app.get<ById>("/api/rants/:id", async (req, reply) => store.rant(req.params.id) ?? missing(reply));
-  app.put<ById>("/api/rants/:id", async (req, reply) => {
-    const body = RantBody.safeParse(req.body);
-    if (!body.success || !body.data.text.trim()) return reply.code(400).send({ error: "Write something first." });
-    return store.setText(req.params.id, body.data.text) ? store.rant(req.params.id) : missing(reply);
+  // It carries the text twice: as it was, and as it should be.
+  app.put<ById>("/api/rants/:id", { bodyLimit: 2_000_000 }, async (req, reply) => {
+    const body = RantTextBody.safeParse(req.body);
+    if (!body.success || !body.data.text.trim()) return reply.code(400).send(badText(body.error));
+    const saved = store.setText(req.params.id, body.data.text, body.data.was);
+    const rant = store.rant(req.params.id);
+    if (rant && !saved) return reply.code(409).send({ error: "This rant has changed since you opened it. Check the words, then try again." });
+    return rant ?? missing(reply);
   });
   app.delete<ById>("/api/rants/:id", async (req, reply) => {
     for (const job of store.openJobs(req.params.id)) worker.cancel(job);
@@ -121,6 +132,8 @@ export function buildApp({ store, model, ports, voice, audioDir, inboxDir, inbox
     const rant = store.rant(req.params.id);
     if (!rant) return missing(reply);
     if (!rant.text.trim()) return reply.code(400).send({ error: "There are no words to read yet." });
+    // You check a transcript before it is read.
+    if (rant.job?.type === "transcribe" && (rant.job.state === "queued" || rant.job.state === "running")) return reply.code(409).send({ error: "The recording is still being turned into text. Wait for that, or stop it." });
     store.queue(rant.id, "analyze");
     worker.wake();
     return store.rant(req.params.id);
@@ -149,6 +162,11 @@ export function buildApp({ store, model, ports, voice, audioDir, inboxDir, inbox
   app.post<ById>("/api/rants/:id/blank", async (req, reply) => {
     const rant = store.rant(req.params.id);
     if (!rant) return missing(reply);
+    // Support is shown first, as when a rant is read. Asked again, the matrix opens.
+    if (!rant.decisionId && rant.outcome !== "crisis" && CRISIS.test(rant.text)) {
+      store.setOutcome(rant.id, "crisis");
+      return store.rant(rant.id);
+    }
     if (!rant.decisionId) store.saveResult(rant.id, blank("My decision", splitSentences(rant.text)));
     return store.rant(rant.id);
   });
@@ -201,7 +219,7 @@ export function buildApp({ store, model, ports, voice, audioDir, inboxDir, inbox
     return store.chat(found.rantId);
   });
 
-  app.addHook("onReady", async () => worker.wake());
+  app.addHook("onReady", async () => { started = true; worker.wake(); });
   app.addHook("onClose", async () => { await inbox?.close(); await worker.close(); store.close(); });
   return { app, worker, inbox };
 }

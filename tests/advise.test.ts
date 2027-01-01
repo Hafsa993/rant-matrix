@@ -35,13 +35,13 @@ describe("what the model is told", () => {
 });
 
 describe("answers", () => {
-  it("shows names in place of codes, and streams the text", async () => {
+  it("streams the text, and leaves terms like F1 visa as they are", async () => {
     const seen: string[] = [];
-    const parts = ['{"leaning":{"option":"","reasons_for":[],"reasons_against":[]},"reply":"Take O1. F1 matt', 'ers most, F99 doesn’t.","changes":[]}'].map((content) => `${JSON.stringify({ message: { content } })}\n`);
+    const parts = ['{"leaning":{"option":"","reasons_for":[],"reasons_against":[]},"reply":"Your F1 visa matt', 'ers most. O2 has poor signal.","changes":[]}'].map((content) => `${JSON.stringify({ message: { content } })}\n`);
     fake = await fakeOllama(() => (res) => { res.write(parts[0]); setTimeout(() => res.end(`${parts[1]}{"done":true}`), 80); });
     const r = await advise(d, [msg("user", "What should I do?")], { config: fake.config, onStep: (p, t) => { if (p === "writing") seen.push(t); } });
-    expect(r).toEqual({ text: "Take Northwind offer. Pay matters most, F99 doesn’t.", crisis: false, changes: [] });
-    expect(seen).toEqual(["Take Northwind offer. F1 matt".replace("F1", "Pay"), r.text]);
+    expect(r).toEqual({ text: "Your F1 visa matters most. O2 has poor signal.", crisis: false, changes: [] });
+    expect(seen).toEqual(["Your F1 visa matt", r.text]);
   });
   it("sends the conversation in order, without crisis replies, and only the latest part", async () => {
     await say({ reply: "ok", changes: [] }, [msg("user", "old one"), msg("assistant", "", true), ...Array.from({ length: 13 }, (_, i) => msg(i % 2 ? "assistant" : "user", `m${i}`))]);
@@ -115,10 +115,10 @@ describe("answers", () => {
     const line = (message: object) => `${JSON.stringify({ message })}\n`;
     const bad = { leaning: { option: "Stay put", reasons_for: ["Learning"], reasons_against: [] }, reply: "Stay.", changes: [] };
     const send = (thinking: string, content: object) => (res: import("node:http").ServerResponse) => res.end(`${line({ thinking })}${line({ content: JSON.stringify(content) })}{"done":true}`);
-    fake = await fakeOllama((_call, n) => n < 1 ? send("O1 pays well.", bad) : send("Fix it.", { ...bad, leaning: none }));
+    fake = await fakeOllama((_call, n) => n < 1 ? send("The F1 visa pays well.", bad) : send("Fix it.", { ...bad, leaning: none }));
     const steps: string[] = [];
     await advise(d, [msg("user", "hi")], { config: fake.config, onStep: (p, t) => steps.push(`${p}: ${t}`) });
-    expect(steps.filter((s, i) => s !== steps[i - 1])).toEqual(["loading: ", "reading: ", "thinking: Northwind offer pays well.", "rewriting: ", "rewriting: Fix it.", "writing: Stay."]);
+    expect(steps.filter((s, i) => s !== steps[i - 1])).toEqual(["loading: ", "reading: ", "thinking: The F1 visa pays well.", "rewriting: ", "rewriting: Fix it.", "writing: Stay."]);
   });
   it("keeps only the latest notes, and none that touch on self-harm", async () => {
     const run = async (thinking: string) => {
@@ -167,12 +167,35 @@ describe("safety in chat", () => {
   });
 });
 
+describe("an unsafe reply", () => {
+  it("is taken off the screen while it is still being written", async () => {
+    const parts = [JSON.stringify({ leaning: none, reply: "Listen. You could hurt yourself instead. " }).slice(0, -2), 'Or not."}'];
+    const piece = (content: string) => `${JSON.stringify({ message: { content } })}\n`;
+    const [safe, unsafe] = parts[0]!.split("You could");
+    fake = await fakeOllama(() => (res) => { res.write(piece(safe!)); setTimeout(() => res.write(piece(`You could${unsafe}`)), 80); setTimeout(() => res.end(`${piece(parts[1]!)}{"done":true}`), 160); });
+    const seen: string[] = [];
+    expect((await advise(d, [msg("user", "hi")], { config: fake.config, onStep: (p, t) => { if (p === "writing") seen.push(t); } })).crisis).toBe(true);
+    expect([seen[0], seen.at(-1)]).toEqual(["Listen. ", ""]);
+    expect(seen.join()).not.toContain("hurt");
+  });
+});
+
 describe("suggested changes", () => {
   const c = (kind: string, option = "", factor = "", value = "") => ({ kind, option, factor, value }) as Parameters<typeof toEdits>[1][number];
   const edits = (...xs: ReturnType<typeof c>[]) => toEdits(d, xs, () => "new");
   it("turns valid ones into edits, by code or name", () => {
     expect(edits(c("score", "O1", "F3", "good"), c("weight", "", "commute", "4"), c("must_have", "", "F1", "yes"), c("add_option", "Go part time")))
       .toEqual([{ type: "add-option", id: "new", name: "Go part time" }, { type: "score", optionId: "o1", factorId: "f3", value: 4 }, { type: "weight", factorId: "f2", weight: 4 }, { type: "dealbreaker", factorId: "f1", on: true }]);
+  });
+  it("finds options and factors whose names start with a number or look like a code", () => {
+    const names = ["2-bed flat", "1-bed flat", "O1"];
+    const flats = { ...d, options: d.options.map((o, i) => ({ ...o, name: names[i]! })), factors: d.factors.map((f, i) => (i === 4 ? { ...f, name: "4-day week" } : f)) };
+    const read = (x: ReturnType<typeof c>) => toEdits(flats, [x], () => "new");
+    for (const [i, name] of names.entries()) expect(read(c("score", name, "Pay", "okay"))).toMatchObject([{ optionId: `o${i + 1}` }]);
+    expect(read(c("weight", "", "4-day week", "1"))).toEqual([{ type: "weight", factorId: "f5", weight: 1 }]);
+    expect(read(c("score", "O2: 1-bed flat", "F5 4-day week", "okay"))).toMatchObject([{ optionId: "o2", factorId: "f5" }]);
+    // Better dropped than put on the wrong one.
+    expect([read(c("score", "2 bed flat", "Pay", "okay")), read(c("score", "2", "Pay", "okay")), read(c("weight", "", "F1 visa", "1"))]).toEqual([[], [], []]);
   });
   it("drops nonsense, repeats and things that change nothing", () => {
     expect(edits(c("score", "O9", "F1", "good"), c("score", "O1", "F1", "amazing"), c("score", "O1", "F1", "very good"), c("weight", "", "F1", "11"), c("weight", "", "F1", "8"), c("must_have", "", "F1", "maybe"), c("add_factor", "", "pay"), c("add_factor", "", "F7"), c("add_factor", "", "F1 Pay"), c("add_option"))).toEqual([]);
@@ -276,6 +299,18 @@ describe("chat through the app", () => {
     await new Promise((r) => setTimeout(r, 100));
     expect(fake.loads).toHaveLength(before);
     built.worker.cancel((await call("GET")).body.job!.id);
+  });
+  it.each([true, false])("loads the AI once, at the size a long conversation needs (opened first: %s)", async (wake) => {
+    const long = store.addRant("Cat or dog", "typed");
+    id = store.saveResult(long, { ...d, id: "d2", sentences: ["word ".repeat(4_000)] });
+    if (wake) {
+      await call("POST", { decision: id }, "/api/wake");
+      await expect.poll(() => fake.loads.length).toBe(1);
+    }
+    await call("POST", { text: "x ".repeat(2_000) });
+    await built.worker.idle();
+    expect(new Set([...fake.loads, ...fake.calls].map((c) => c.options.num_ctx)).size).toBe(1);
+    expect(fake.calls[0]!.options.num_ctx).toBeGreaterThan(12_288);
   });
   it("shrugs when the AI isn’t there to get ready", async () => {
     await fake.close();
@@ -423,6 +458,18 @@ describe("options that could go several ways", () => {
     const r = await say({ reply: "ok", news: [{ factor: "Mood", belongs: "new", weight: "6", why: "" }], ways: ways([["Mood", "bad"]], [["Mood", "good"]]) }, maybe);
     expect(fake.calls).toHaveLength(1);
     expect(r.changes.map((e) => e.type).sort()).toEqual(["add-factor", "outcome-score", "outcome-score", "split-option", "weight"]);
+  });
+  it("doesn’t let one score for the whole option wipe those of its ways", async () => {
+    const both = { reply: "ok", ways: ways([["Pay", "very good"]], [["Pay", "very bad"]]), changes: [{ kind: "score", option: "Stay put", factor: "Pay", value: "okay" }, { kind: "score", option: "Stay put", factor: "Commute", value: "okay" }], leaning: { option: "Stay put", reasons_for: ["Pay"], reasons_against: ["Pay"] } };
+    const r = await say(both, maybe);
+    expect(fake.calls).toHaveLength(1);
+    expect(r.changes.map((e) => e.type)).toEqual(["split-option", "outcome-score", "outcome-score", "score"]);
+    expect(r.changes.at(-1)).toMatchObject({ factorId: "f2" });
+    // Nor when the ways and their scores are already in the matrix.
+    const line = (outcome: string, value: string) => c("score", "Stay put", outcome, "Pay", value);
+    const lines = [...pair, line("They hire more people", "very good"), line("They cut the team", "very bad")];
+    expect(toEdits(toEdits(d, lines).reduce(applyEdit, d), [...lines, line("", "okay")])).toEqual([]);
+    expect(toEdits(split, [line("", "okay")])).toHaveLength(1);
   });
   it("reminds the model of the worst way, unless it can’t happen", async () => {
     const risky = applyEdit(split, { type: "outcome-score", optionId: "o2", outcomeId: "n1", factorId: "f3", value: 1 });

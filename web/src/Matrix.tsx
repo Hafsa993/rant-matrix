@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import type { Edit } from "../../shared/edits.ts";
+import { MAX_NAME_CHARS, type Edit } from "../../shared/edits.ts";
 import { tippingText, verdict } from "../../shared/explain.ts";
 import { chanceText, chanceTippingPoints, gutText } from "../../shared/insight.ts";
 import { isSplit, outcomesOf } from "../../shared/outcomes.ts";
@@ -230,7 +230,7 @@ export function AddItem({ label, hint, onAdd }: { label: string; hint?: string; 
   const [name, setName] = useState("");
   return (
     <form className="flex items-end gap-3" onSubmit={(e) => { e.preventDefault(); if (name.trim()) { onAdd(name); setName(""); } }}>
-      <input className="field" aria-label={label} placeholder={hint ?? label} value={name} onChange={(e) => setName(e.target.value)} />
+      <input className="field" maxLength={MAX_NAME_CHARS} aria-label={label} placeholder={hint ?? label} value={name} onChange={(e) => setName(e.target.value)} />
       <button className="btn" disabled={!name.trim()}>Add</button>
     </form>
   );

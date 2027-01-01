@@ -1,9 +1,12 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { extname, join } from "node:path";
 
 export const AUDIO_TYPES = new Set([".m4a", ".mp3", ".wav", ".ogg", ".oga", ".opus", ".aac", ".flac", ".webm", ".mp4", ".3gp", ".amr", ".caf", ".wma"]);
 export const isAudio = (name: string) => AUDIO_TYPES.has(extname(name).toLowerCase());
+
+/** What those types hold, in FFmpeg's names. Playlists and manifests are left out, because they can point to other computers. */
+const FORMATS = "mov,mp3,wav,w64,ogg,aac,flac,matroska,amr,amrnb,amrwb,caf,asf";
 
 export interface VoiceConfig {
   /** Program followed by any fixed arguments. */
@@ -37,13 +40,23 @@ export function cleanTranscript(segments: string[]): string {
     .join(" ");
 }
 
+/** Removes working files that a crash or power cut left behind. */
+export function clearLeftovers(tempDir: string) {
+  if (!existsSync(tempDir)) return;
+  for (const f of readdirSync(tempDir)) {
+    if (!/^(voice-[A-Za-z0-9]{6}|backup-[0-9a-f-]{36}\.db(-journal)?)$/.test(f)) continue;
+    // A voice tool that outlived the app may still hold one. The next start tries again.
+    try { rmSync(join(tempDir, f), { recursive: true, force: true, maxRetries: 5 }); } catch (e) { console.error(e); }
+  }
+}
+
 export async function transcribe(file: string, c: VoiceConfig, signal: AbortSignal, onProgress: (percent: number) => void = () => {}): Promise<string> {
   if (!voiceReady(c)) throw new VoiceError("The voice tools aren’t set up yet.");
   const dir = mkdtempSync(join(c.tempDir, "voice-"));
   try {
     const wav = join(dir, "audio.wav");
     const converted = await run(c.ffmpeg, [
-      "-nostdin", "-hide_banner", "-protocol_whitelist", "file", "-i", file, "-map", "0:a:0", "-af", "volumedetect",
+      "-nostdin", "-hide_banner", "-protocol_whitelist", "file", "-format_whitelist", FORMATS, "-i", file, "-map", "0:a:0", "-af", "volumedetect",
       "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-y", wav,
     ], signal);
     if (converted.code !== 0 || !existsSync(wav)) throw new VoiceError("This recording couldn’t be read. It may be damaged or not audio.");

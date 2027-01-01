@@ -15,6 +15,21 @@ test("example matrix works by keyboard and survives a reload", async ({ page, ri
   await expect(slider).toHaveValue("0");
 });
 
+test("a very long name is cut, so later changes can still be saved", async ({ page, rig }) => {
+  await page.goto(rig.url);
+  await page.getByRole("button", { name: "See an example" }).click();
+  for (const box of ["Decision title", "Add a factor"]) {
+    await page.getByLabel(box, { exact: true }).selectText();
+    await page.keyboard.insertText("n".repeat(250));
+    await page.keyboard.press("Enter");
+  }
+  await page.getByLabel("Weight of Pay").fill("3");
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Weight of Pay")).toHaveValue("3");
+  await expect(page.getByLabel("Decision title")).toHaveValue("n".repeat(200));
+});
+
 for (const width of [375, 1280])
   test(`no screen scrolls sideways at ${width}px`, async ({ page, rig }) => {
     await page.setViewportSize({ width, height: 800 });

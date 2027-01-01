@@ -1,6 +1,6 @@
 import { MAX_WEIGHT } from "./scoring.ts";
 import { MAX_OUTCOMES, outcomesOf, scoreIn, withChance } from "./outcomes.ts";
-import type { Decision, Factor, Option, Outcome, Score, ScoreValue } from "./types.ts";
+import type { Decision, Factor, Option, Origin, Outcome, Score, ScoreValue } from "./types.ts";
 
 export type Edit =
   | { type: "title"; title: string }
@@ -25,11 +25,16 @@ export type Edit =
   | { type: "merge-options"; from: string; into: string }
   | { type: "merge-factors"; from: string; into: string };
 
+/** Longest title or name that can be saved. */
+export const MAX_NAME_CHARS = 200;
+
 export const clampWeight = (n: number) =>
   Number.isFinite(n) ? Math.min(MAX_WEIGHT, Math.max(0, Math.round(n))) : 0;
 
 const names = (x: { name: string; aliases: string[] }) => [x.name, ...x.aliases];
 const union = (a: number[], b: number[]) => [...new Set([...a, ...b])].sort((x, y) => x - y);
+/** Joining something of yours with something from the AI makes it yours. */
+const either = (a: Origin, b: Origin): Origin => (a === "user" ? a : b);
 
 /** Moves scores from one row/column to another. A known target score wins over the moved one. */
 function moveScores(scores: Score[], key: "optionId" | "factorId", from: string, into: string): Score[] {
@@ -76,7 +81,7 @@ export function applyEdit(d: Decision, e: Edit): Decision {
   switch (e.type) {
     case "title": {
       const title = e.title.trim();
-      return title && title !== d.title ? { ...d, title } : d;
+      return title && title !== d.title ? { ...d, title, titleOrigin: "user" } : d;
     }
     case "reviewed":
       return d.reviewed ? d : { ...d, reviewed: true };
@@ -178,7 +183,7 @@ export function applyEdit(d: Decision, e: Edit): Decision {
         ...(d.gut === from.id ? { gut: into.id } : {}),
         options: d.options
           .filter((o) => o !== from)
-          .map((o) => (o === into ? { ...o, aliases: [...o.aliases, ...names(from)], evidence: union(o.evidence, from.evidence), ...(outcomes && { outcomes }) } : o)),
+          .map((o) => (o === into ? { ...o, origin: either(o.origin, from.origin), aliases: [...o.aliases, ...names(from)], evidence: union(o.evidence, from.evidence), ...(outcomes && { outcomes }) } : o)),
         scores: moveScores(d.scores, "optionId", from.id, into.id),
       };
     }
@@ -199,9 +204,12 @@ export function applyEdit(d: Decision, e: Edit): Decision {
             f === into
               ? {
                   ...f,
+                  origin: either(f.origin, from.origin),
                   aliases: [...f.aliases, ...names(from)],
                   weight: Math.max(f.weight, from.weight),
+                  weightOrigin: either(f.weightOrigin, from.weightOrigin),
                   dealbreaker: f.dealbreaker || from.dealbreaker,
+                  dealbreakerOrigin: either(f.dealbreakerOrigin, from.dealbreakerOrigin),
                   evidence: union(f.evidence, from.evidence),
                 }
               : f,

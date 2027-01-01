@@ -1,7 +1,8 @@
+import { spawn } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Store } from "../server/store.ts";
 import { Worker, type Handler } from "../server/worker.ts";
 import { make } from "./helpers.ts";
@@ -56,6 +57,13 @@ describe("saving", () => {
     expect(store.rant(r)!.decisionId).toBeNull();
     expect(store.queue(r, "analyze")).toBeTruthy(); // still usable afterwards
   });
+  it("waits for another program that is briefly writing to the database", async () => {
+    const other = spawn(process.execPath, ["-e", `const db = new (require("node:sqlite").DatabaseSync)(process.argv[1]); db.exec("BEGIN IMMEDIATE"); console.log("locked"); setTimeout(() => db.exec("COMMIT"), 500)`, file()]);
+    await new Promise((r) => other.stdout.once("data", r));
+    const r = store.addRant("x", "typed");
+    expect(store.rant(r)!.text).toBe("x");
+    await new Promise((done) => (other.exitCode === null ? other.once("close", done) : done(0)));
+  });
   it("merges a second result into the same decision", () => {
     const r = store.addRant("x", "typed");
     const id = store.saveResult(r, make([5], [[5], [1]]));
@@ -81,6 +89,30 @@ describe("jobs", () => {
     expect(store.queue(r, "analyze")).toBe(j);
     store.finish(j, "done");
     expect(store.queue(r, "analyze")).not.toBe(j);
+  });
+  it("transcribes a recording added while the rant is being read", () => {
+    const r = store.addRant("x", "typed");
+    const read = store.queue(r, "analyze");
+    store.addAudio("a.m4a", "hash", "spoken", r);
+    expect(store.openJobs(r)).toHaveLength(2);
+    expect(store.rant(r)!.job).toMatchObject({ id: read, type: "analyze", state: "queued" });
+    expect(store.queue(r, "analyze")).toBe(read);
+  });
+  it("shows the work that is still open, in the order it runs, and otherwise the newest", () => {
+    const r = store.addRant("x", "typed");
+    const read = store.queue(r, "analyze");
+    store.takeJob();
+    store.addAudio("a.m4a", "hash", "spoken", r);
+    const hear = store.queue(r, "transcribe");
+    store.queue(r, "chat");
+    expect(store.rant(r)!.job).toMatchObject({ id: read, state: "running" });
+    store.finish(hear, "cancelled");
+    expect(store.rant(r)!.job).toMatchObject({ id: read, state: "running" });
+    const again = store.queue(r, "transcribe");
+    store.finish(read, "done");
+    expect(store.rant(r)!.job).toMatchObject({ id: again, state: "queued" });
+    store.finish(again, "cancelled");
+    expect(store.rants()[0]!.job).toMatchObject({ id: again, state: "cancelled" });
   });
   it("runs one at a time, in order", async () => {
     let running = 0; let most = 0; const order: string[] = [];
@@ -142,5 +174,29 @@ describe("jobs", () => {
     store.finish(j, "cancelled");
     store.progress(j, 3, 4, "Late");
     expect(store.rant(r)!.job!.label).toBe("Halfway");
+  });
+  it("survives a database that can’t be written to, and carries on afterwards", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const broken = (name: "progress" | "finish" | "takeJob") => vi.spyOn(store, name).mockImplementation(() => { throw new Error("disk full"); });
+    const r = store.addRant("x", "typed");
+    const j = store.queue(r, "analyze");
+    // Progress can come from a program's output, where nothing would catch an error.
+    const w = work((_j, _s, progress) => new Promise((done) => setTimeout(() => { progress(1, 2, "Halfway"); done(); }, 5)));
+    for (const name of ["takeJob", "progress", "finish"] as const) {
+      const spy = broken(name);
+      w.wake();
+      await w.idle();
+      expect(spy).toHaveBeenCalled();
+      spy.mockRestore();
+      if (name === "takeJob") expect(store.rant(r)!.job!.state).toBe("queued");
+      if (name === "progress") { expect(store.rant(r)!.job!.state).toBe("done"); store.queue(r, "analyze"); }
+    }
+    expect(log).toHaveBeenCalled();
+    log.mockRestore();
+    const next = store.queue(store.addRant("y", "typed"), "analyze");
+    w.wake();
+    await w.idle();
+    expect(store.rants()[0]!.job).toMatchObject({ id: next, state: "done" });
+    expect(j).not.toBe(next);
   });
 });

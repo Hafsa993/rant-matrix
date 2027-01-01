@@ -7,6 +7,7 @@ import { askJson, ModelError, type Message, type ModelConfig, type Watch } from 
 const MAX_OPTIONS = 8;
 const MAX_FACTORS = 12;
 export const MAX_RANT_CHARS = 40_000;
+export const TOO_LONG = "This rant is too long. Try splitting it in two.";
 
 const IMPORTANCE = { low: 3, medium: 5, high: 8, critical: 10 } as const;
 const RATING = { "very bad": 1, bad: 2, okay: 3, good: 4, "very good": 5, unknown: null } as const;
@@ -83,11 +84,13 @@ For "no_decision", return empty lists.`;
 const uniqueSentences = (ns: number[], count: number) =>
   [...new Set(ns)].filter((n) => Number.isInteger(n) && n >= 0 && n < count).sort((a, b) => a - b);
 
+const cleanName = (name: string) => name.trim().replace(/\s+/g, " ").slice(0, 60);
+
 /** Cleans names, joins duplicates and drops citations that don't exist. */
 export function tidy<T extends { name: string; sentences: number[] }>(items: T[], count: number, max: number): T[] {
   const byName = new Map<string, T>();
   for (const item of items) {
-    const name = item.name.trim().replace(/\s+/g, " ").slice(0, 60);
+    const name = cleanName(item.name);
     if (!name) continue;
     const key = name.toLowerCase();
     const seen = byName.get(key);
@@ -149,7 +152,8 @@ export async function extract(rant: string, o: ExtractOptions): Promise<Extracti
   const newId = o.newId ?? (() => crypto.randomUUID());
   const sentences = splitSentences(rant);
   if (!sentences.length) return { kind: "no-decision", sentences };
-  if (rant.length > MAX_RANT_CHARS) throw new ModelError("failed", "This rant is too long. Try splitting it in two.");
+  // However long it is, an explicit statement gets support below, without the model.
+  if (rant.length > MAX_RANT_CHARS && !CRISIS.test(rant)) throw new ModelError("failed", TOO_LONG);
   const ask = asker(sentences);
 
   o.onProgress?.(0, 1, "Finding your options and what matters");
@@ -162,9 +166,11 @@ export async function extract(rant: string, o: ExtractOptions): Promise<Extracti
   if (found.kind === "no_decision" || options.length === 0) return { kind: "no-decision", sentences };
   if (options.length === 1) options.push({ id: newId(), name: "Leave things as they are", aliases: [], origin: "ai", evidence: [] });
 
+  // Listed twice, it is a must-have if either one says so, as when you join two.
+  const musts = new Set(found.factors.filter((x) => x.must_have).map((x) => cleanName(x.name).toLowerCase()));
   const factors: Factor[] = tidy(found.factors, sentences.length, MAX_FACTORS).map((x) => ({
     id: newId(), name: x.name, aliases: [], weight: IMPORTANCE.medium, weightOrigin: "ai", reason: "",
-    dealbreaker: x.must_have, dealbreakerOrigin: "ai", origin: "ai", evidence: x.sentences,
+    dealbreaker: musts.has(x.name.toLowerCase()), dealbreakerOrigin: "ai", origin: "ai", evidence: x.sentences,
   }));
 
   const warnings: string[] = [];
@@ -230,5 +236,5 @@ Include every factor once.`), Ratings, o.signal), `The AI couldn’t score “${
   o.onProgress?.(total, total, "Done");
 
   const title = found.title.trim().slice(0, 120) || "Untitled decision";
-  return { kind: "decision", decision: { id: newId(), title, sentences, options, factors, scores, removed: [], warnings, reviewed: false } };
+  return { kind: "decision", decision: { id: newId(), title, titleOrigin: "ai", sentences, options, factors, scores, removed: [], warnings, reviewed: false } };
 }

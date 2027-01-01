@@ -74,11 +74,12 @@ function roomFor(config: ModelConfig, chars: number): number {
   return size;
 }
 
-async function send(config: ModelConfig, messages: Message[], schema: unknown, signal?: AbortSignal, watch: Watch = {}): Promise<string> {
+export const lengthOf = (messages: Message[]) => messages.reduce((n, m) => n + m.content.length, 0);
+
+async function send(config: ModelConfig, messages: Message[], schema: unknown, signal?: AbortSignal, watch: Watch = {}, chars = lengthOf(messages)): Promise<string> {
   const idle = new AbortController();
   let timer = setTimeout(() => idle.abort(), config.idleMs);
   const alive = () => { clearTimeout(timer); timer = setTimeout(() => idle.abort(), config.idleMs); };
-  const chars = messages.reduce((n, m) => n + m.content.length, 0);
   try {
     const res = await fetch(`${config.url}/api/chat`, {
       method: "POST",
@@ -129,9 +130,9 @@ async function send(config: ModelConfig, messages: Message[], schema: unknown, s
   }
 }
 
-/** Gets the model into memory. Quick if it's there already, up to a minute if not. Ollama does just this when there are no messages. */
-export async function load(config: ModelConfig, signal?: AbortSignal): Promise<void> {
-  await send(config, [], undefined, signal);
+/** Gets the model into memory. Quick if it's there already, up to a minute if not. Ollama does just this when there are no messages. `chars` is how long the question to come is. */
+export async function load(config: ModelConfig, signal?: AbortSignal, chars = 0): Promise<void> {
+  await send(config, [], undefined, signal, {}, chars);
 }
 
 /** Asks for JSON of a given shape. Bad output goes back with the problem explained, until it has had `tries` in all. */

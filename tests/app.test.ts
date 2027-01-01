@@ -71,6 +71,23 @@ describe("rant to decision", () => {
     const e1 = (await req("POST", "/example")).body as RantView; const e2 = (await req("POST", "/example")).body as RantView;
     expect(e1.decisionId).not.toBe(e2.decisionId);
   });
+  it("shows support before a blank matrix when the rant says it outright", async () => {
+    const r = await add("I want to die.");
+    expect((await req("POST", `/rants/${r.id}/blank`)).body).toMatchObject({ outcome: "crisis", decisionId: null });
+    expect(fake.calls).toEqual([]);
+    // For false alarms: asked again, it still opens.
+    expect((await req("POST", `/rants/${r.id}/blank`)).body).toMatchObject({ outcome: "decision", decisionId: expect.any(String) });
+  });
+  it("replaces the placeholder title of a blank matrix when the rant is read, but not one you wrote", async () => {
+    for (const title of [null, "Mine"]) {
+      const r = await add(PET_RANT);
+      const { decisionId } = (await req("POST", `/rants/${r.id}/blank`)).body as RantView;
+      if (title) await req("POST", `/decisions/${decisionId}/edits`, { edits: [{ type: "title", title }] });
+      await req("POST", `/rants/${r.id}/analyze`);
+      await built.worker.idle();
+      expect((await req("GET", `/rants/${r.id}`)).body).toMatchObject({ decisionId, title: title ?? "Cat or dog?" });
+    }
+  });
   it("can cancel, and can delete while working", async () => {
     await built.app.close(); await fake.close();
     await start(() => () => {}); // never answers
@@ -91,6 +108,29 @@ describe("rant to decision", () => {
       expect((await req(m, u, p)).code).toBe(400);
     for (const [m, u, p] of [["GET", "/rants/x"], ["PUT", "/rants/x", { text: "a" }], ["DELETE", "/rants/x"], ["POST", "/rants/x/analyze"], ["POST", "/rants/x/blank"], ["GET", "/decisions/x"], ["POST", "/decisions/x/edits", { edits: [] }]] as const)
       expect((await req(m, u, p)).code, `${m} ${u}`).toBe(404);
+  });
+  it("says when a rant is too long, and not that it is empty", async () => {
+    const r = await add("old");
+    for (const [m, u] of [["POST", "/rants"], ["PUT", `/rants/${r.id}`]] as const) {
+      expect(await req(m, u, { text: "x".repeat(200_001) })).toMatchObject({ code: 400, body: { error: "This rant is too long. Try splitting it in two." } });
+      expect(await req(m, u, { text: " " })).toMatchObject({ code: 400, body: { error: "Write something first." } });
+      expect((await req(m, u, {})).body).toEqual({ error: "Write something first." });
+    }
+  });
+  it("refuses text based on an older version, so words added meanwhile survive", async () => {
+    const r = await add("Typed first.");
+    store.addAudio("a.m4a", "h", "spoken", r.id);
+    store.addTranscript(r.id, "Spoken words.");
+    const stale = await req("PUT", `/rants/${r.id}`, { text: "Typed again.", was: "Typed first." });
+    expect(stale).toMatchObject({ code: 409, body: { error: expect.stringContaining("changed") } });
+    const now = "Typed first.\nSpoken words.";
+    expect(store.rant(r.id)!.text).toBe(now);
+    expect(await req("PUT", `/rants/${r.id}`, { text: "Mine.", was: now })).toMatchObject({ code: 200, body: { text: "Mine." } });
+    expect((await req("PUT", "/rants/x", { text: "a", was: "b" })).code).toBe(404);
+    // Two versions of the longest text allowed still fit in one request.
+    const long = "語".repeat(200_000);
+    store.setText(r.id, long);
+    expect((await req("PUT", `/rants/${r.id}`, { text: long, was: long })).code).toBe(200);
   });
   it("saves every kind of change to outcomes", async () => {
     const d = (await req("POST", "/example")).body as { decisionId: string };

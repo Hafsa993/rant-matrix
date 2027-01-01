@@ -55,6 +55,17 @@ describe("edits", () => {
     expect(d.factors[0]).toMatchObject({ id: "f0", weight: 7, dealbreaker: true });
     expect([val(d, "o0", "f0"), val(d, "o1", "f0")]).toEqual([5, 2]);
   });
+  it("remembers after a merge that one of the two was yours", () => {
+    for (const mine of ["f0", "f1"]) {
+      const set = ([{ type: "weight", factorId: mine, weight: 9 }, { type: "dealbreaker", factorId: mine, on: true }] as Edit[]).reduce(applyEdit, base());
+      expect(applyEdit(set, { type: "merge-factors", from: "f1", into: "f0" }).factors[0]).toMatchObject({ weight: 9, weightOrigin: "user", dealbreaker: true, dealbreakerOrigin: "user", origin: "ai" });
+    }
+    const added = ([{ type: "add-option", id: "x", name: "X" }, { type: "add-factor", id: "y", name: "Y" }] as Edit[]).reduce(applyEdit, base());
+    expect(applyEdit(added, { type: "merge-options", from: "x", into: "o0" }).options[0]!.origin).toBe("user");
+    expect(applyEdit(added, { type: "merge-factors", from: "y", into: "f0" }).factors[0]!.origin).toBe("user");
+    expect(applyEdit(base(), { type: "merge-factors", from: "f1", into: "f0" }).factors[0]).toMatchObject({ weightOrigin: "ai", dealbreakerOrigin: "ai", origin: "ai" });
+    expect(applyEdit(base(), { type: "merge-options", from: "o1", into: "o0" }).options[0]!.origin).toBe("ai");
+  });
   it("ignores unknown ids and self-merges", () => {
     const d = base();
     for (const e of [

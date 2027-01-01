@@ -33,7 +33,7 @@ describe("extraction", () => {
     const seen: string[] = [];
     const { decision: d } = await decision([items, weights, good, none], RANT, { onProgress: (a: number, b: number, l: string) => seen.push(`${a}/${b} ${l}`) });
     expect(d.warnings).toEqual([]);
-    expect(d.title).toBe("Take the job?");
+    expect([d.title, d.titleOrigin]).toEqual(["Take the job?", "ai"]);
     expect(d.factors.map((f) => [f.name, f.weight, f.dealbreaker])).toEqual([["Pay", 8, false], ["Commute", 3, false], ["Insurance", 10, true]]);
     expect(d.scores.map((s) => s.value)).toEqual([5, 1, null, null, null, null]);
     expect(d.scores[0]!.evidence).toEqual([1]);
@@ -41,6 +41,14 @@ describe("extraction", () => {
     expect(fake.calls).toHaveLength(4);
     expect(seen.at(-1)).toBe("5/5 Done");
     expect(seen).toHaveLength(6);
+  });
+  it("keeps a must-have when the same factor is listed twice", async () => {
+    for (const musts of [[false, true], [true, false], [false, false]]) {
+      const factors = musts.map((must_have, i) => ({ name: ["Health  insurance", " health insurance"][i], must_have, sentences: [i] }));
+      const { decision: d } = await decision([{ ...items, factors }, { factors: [] }, none, none]);
+      expect(d.factors.map((f) => [f.name.toLowerCase(), f.dealbreaker, f.weight, f.evidence])).toEqual([["health insurance", musts.includes(true), musts.includes(true) ? 10 : 5, [0, 1]]]);
+      await fake.close();
+    }
   });
   it("sends numbered sentences and names only the option being scored", async () => {
     await run([items, weights, good, none]);
@@ -89,6 +97,10 @@ describe("extraction", () => {
   });
   it("refuses a rant that is too long", async () => {
     await expect(run([], "word ".repeat(9000))).rejects.toThrow("too long");
+  });
+  it("gives support, not an error, when a rant that is too long says it outright", async () => {
+    expect((await run([], `${"word ".repeat(9000)} I want to die.`)).kind).toBe("crisis");
+    expect(fake.calls).toHaveLength(0);
   });
   it("falls back to a title", async () => {
     expect((await decision([{ ...items, title: " " }, weights, good, none])).decision.title).toBe("Untitled decision");

@@ -3,6 +3,7 @@ import type { Decision } from "./types.ts";
 export const sampleDecision: Decision = {
   id: "sample",
   title: "Should I take the new job?",
+  titleOrigin: "ai",
   sentences: [
     "Ok so I got the offer from Northwind and I can't stop going back and forth.",
     "The money is way better, like honestly it would change things for us.",

@@ -1,8 +1,9 @@
 import { withoutGut } from "./edits.ts";
-import type { Decision, Factor, Option, Score } from "./types.ts";
+import type { Decision, Factor, Option, Outcome, Score } from "./types.ts";
 
 const key = (s: string) => s.trim().toLowerCase();
 const names = (x: { name: string; aliases: string[] }) => [x.name, ...x.aliases].map(key);
+const unique = (ns: number[]) => [...new Set(ns)].sort((a, b) => a - b);
 
 /**
  * Combines a fresh AI result with the decision you already have. Anything you added,
@@ -11,19 +12,22 @@ const names = (x: { name: string; aliases: string[] }) => [x.name, ...x.aliases]
 export function mergeRerun(old: Decision, fresh: Decision): Decision {
   // The rant may have changed, so old sentence numbers are looked up again by their text.
   const remap = (evidence: number[]) =>
-    [...new Set(evidence.map((n) => fresh.sentences.indexOf(old.sentences[n] ?? "")).filter((n) => n >= 0))].sort((a, b) => a - b);
+    unique(evidence.map((n) => fresh.sentences.indexOf(old.sentences[n] ?? "")).filter((n) => n >= 0));
+  /** After a join, several new items can belong to one of yours. */
+  const evidenceOf = (o: Option | Factor, ns: (Option | Factor)[]) => (ns.length ? unique(ns.flatMap((n) => n.evidence)) : remap(o.evidence));
   const removed = new Set(old.removed.map(key));
   const idMap = new Map<string, string>();
 
-  function combine<T extends Option | Factor>(olds: T[], news: T[], keepFrom: (o: T, n: T | undefined) => T, isYours: (o: T) => boolean): T[] {
-    const left = news.filter((n) => !removed.has(key(n.name)));
+  function combine<T extends Option | Factor>(olds: T[], news: T[], keepFrom: (o: T, ns: T[]) => T, isYours: (o: T) => boolean): T[] {
+    const left = [...news];
     const out: T[] = [];
     for (const o of olds) {
       const matches = left.filter((n) => names(o).includes(key(n.name)));
       for (const m of matches) { idMap.set(m.id, o.id); left.splice(left.indexOf(m), 1); }
-      if (matches.length || isYours(o)) out.push(keepFrom(o, matches[0]));
+      if (matches.length || isYours(o)) out.push(keepFrom(o, matches));
     }
-    return [...out, ...left];
+    // Only now, so something you removed and added back is still recognised.
+    return [...out, ...left.filter((n) => !removed.has(key(n.name)))];
   }
   const yourScore = (s: Score) => s.origin === "user";
   /** You changed how it could turn out, or said it can only go one way. */
@@ -31,23 +35,28 @@ export function mergeRerun(old: Decision, fresh: Decision): Decision {
 
   const options = combine<Option>(
     old.options, fresh.options,
-    (o, n) => {
+    (o, ns) => {
       const { outcomes: before, ...rest } = o;
-      const kept = yourSplit(o) || !n ? before?.map((x) => ({ ...x, evidence: remap(x.evidence) })) : n.outcomes;
-      return { ...rest, evidence: n?.evidence ?? remap(o.evidence), ...(kept && { outcomes: kept }) };
+      const n = ns.find((x) => x.outcomes) ?? ns[0];
+      // As when you join them: a score known for an earlier one wins over these outcomes.
+      const earlier = ns.slice(0, n && ns.indexOf(n)).map((x) => x.id);
+      const known = (id: string) => fresh.scores.some((s) => s.factorId === id && s.value !== null && earlier.includes(s.optionId));
+      const kept = yourSplit(o) || !n ? before?.map((x) => ({ ...x, evidence: remap(x.evidence) })) : n.outcomes?.map((x) => ({ ...x, scores: Object.fromEntries(Object.entries(x.scores).filter(([id]) => !known(id))) }));
+      return { ...rest, evidence: evidenceOf(o, ns), ...(kept && { outcomes: kept }) };
     },
     (o) => o.origin === "user" || yourSplit(o) || old.scores.some((s) => yourScore(s) && s.optionId === o.id),
   );
   const factors = combine<Factor>(
     old.factors, fresh.factors,
-    (o, n) => ({
+    (o, ns, n = ns[0]) => ({
       ...o,
-      evidence: n?.evidence ?? remap(o.evidence),
+      evidence: evidenceOf(o, ns),
       reason: n?.reason ?? o.reason,
-      weight: o.weightOrigin === "user" || !n ? o.weight : n.weight,
-      dealbreaker: o.dealbreakerOrigin === "user" || !n ? o.dealbreaker : n.dealbreaker,
+      weight: o.weightOrigin === "user" || !n ? o.weight : Math.max(...ns.map((x) => x.weight)),
+      dealbreaker: o.dealbreakerOrigin === "user" || !n ? o.dealbreaker : ns.some((x) => x.dealbreaker),
     }),
-    (o) => o.origin === "user" || o.weightOrigin === "user" || o.dealbreakerOrigin === "user" || old.scores.some((s) => yourScore(s) && s.factorId === o.id),
+    (o) => o.origin === "user" || o.weightOrigin === "user" || o.dealbreakerOrigin === "user" || old.scores.some((s) => yourScore(s) && s.factorId === o.id)
+      || old.options.some((x) => yourSplit(x) && x.outcomes!.some((y) => Object.hasOwn(y.scores, o.id))),
   );
 
   const cells = new Map<string, Score>();
@@ -68,15 +77,18 @@ export function mergeRerun(old: Decision, fresh: Decision): Decision {
     const mine = yourSplit(o);
     return { ...o, outcomes: o.outcomes.map((x) => ({
       ...x,
-      scores: Object.fromEntries(Object.entries(x.scores)
+      // When two factors became one, the first known score counts, as above.
+      scores: Object.entries(x.scores)
         .map(([id, v]) => [idMap.get(id) ?? id, v] as const)
-        .filter(([id]) => has(factors, id) && (mine || !set.has(`${o.id}|${id}`)))),
+        .filter(([id]) => has(factors, id) && (mine || !set.has(`${o.id}|${id}`)))
+        .reduce<Outcome["scores"]>((all, [id, v]) => ((all[id] ?? null) === null ? { ...all, [id]: v } : all), {}),
     })) };
   });
 
   const kept = old.gut && !has(options, old.gut) ? withoutGut(old, old.gut) : old;
   return {
     ...kept,
+    ...(old.titleOrigin === "ai" && { title: fresh.title }),
     sentences: fresh.sentences,
     warnings: fresh.warnings,
     reviewed: false,

@@ -1,7 +1,7 @@
 import { MAX_OUTCOMES } from "./outcomes.ts";
 import { z } from "zod";
 import { MAX_MESSAGE_CHARS } from "./chat.ts";
-import type { Edit } from "./edits.ts";
+import { MAX_NAME_CHARS, type Edit } from "./edits.ts";
 
 export type Source = "typed" | "spoken" | "file" | "inbox";
 export type JobState = "queued" | "running" | "done" | "failed" | "cancelled";
@@ -20,7 +20,7 @@ export interface RantView {
 }
 
 const id = z.string().min(1).max(100);
-const name = z.string().max(200);
+const name = z.string().max(MAX_NAME_CHARS);
 const score = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.null()]);
 const edits = z.discriminatedUnion("type", [
   z.object({ type: z.literal("title"), title: name }),
@@ -49,4 +49,8 @@ export interface Status {
   voice: boolean;
   inbox: { path: string; problems: { name: string; reason: string }[] } | null;
 }
+/** The decision being opened, so the AI gets room for its conversation. */
+export const WakeBody = z.object({ decision: id.optional() });
 export const RantBody = z.object({ text: z.string().max(200_000), source: z.enum(["typed", "spoken"]).default("typed") });
+/** `was` is the saved text the change started from, so words added since aren't overwritten. */
+export const RantTextBody = RantBody.pick({ text: true }).extend({ was: z.string().optional() });

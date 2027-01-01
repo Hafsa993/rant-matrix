@@ -1,5 +1,7 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, realpathSync } from "node:fs";
+import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { buildApp } from "./app.ts";
 import { LocalAi } from "./localAi.ts";
@@ -13,13 +15,34 @@ const url = `http://127.0.0.1:${port}`;
 const open = () => { if (process.argv.includes("--open")) spawn("cmd", ["/c", "start", "", url], { stdio: "ignore", windowsHide: true }); };
 
 // Starting it twice just opens the one that's already running.
-const running = await fetch(`${url}/api/status`, { signal: AbortSignal.timeout(1_500) }).then((r) => r.ok, () => false);
-if (running) { console.log(`Rant Matrix is already running at ${url}`); open(); process.exit(0); }
+const openRunning = async (waitMs: number) => {
+  if (!(await fetch(`${url}/api/status`, { signal: AbortSignal.timeout(waitMs) }).then((r) => r.ok, () => false))) return;
+  console.log(`Rant Matrix is already running at ${url}`);
+  open();
+  process.exit(0);
+};
+await openRunning(1_500);
 
 const data = process.env.RANT_DATA ?? join(root, "data");
 mkdirSync(data, { recursive: true });
+/** Only one copy may use a data folder. Holding a named pipe marks it as taken, and Windows lets go of it however the program ends. */
+const claim = () => new Promise<boolean>((done, fail) => {
+  if (process.platform !== "win32") return done(true);
+  const name = createHash("sha256").update(realpathSync.native(data).toLowerCase()).digest("hex");
+  const lock = createServer((s) => s.destroy());
+  lock.once("error", (e: NodeJS.ErrnoException) => (e.code === "EADDRINUSE" ? done(false) : fail(e)));
+  lock.listen(`\\\\.\\pipe\\rant-matrix-${name}`, () => done(true)).unref();
+});
+// The other copy answers only once its AI is up, which can take half a minute. If it's closing instead, this one takes over.
+const giveUp = Date.now() + 45_000;
+for (let told = false; !(await claim()); await new Promise((r) => setTimeout(r, 250))) {
+  await openRunning(5_000);
+  if (!told) console.log("Rant Matrix is already starting. Waiting for it…");
+  told = true;
+  if (Date.now() > giveUp) { console.error("Another copy of Rant Matrix is using the same data, but isn’t answering. Close its window and try again."); process.exit(1); }
+}
 const store = new Store(join(data, "rants.db"));
-const { app, inbox } = buildApp({
+const { app, worker, inbox } = buildApp({
   store, model: defaultModel, ports: [port, 5173],
   voice: {
     ffmpeg: [join(root, "tools", "ffmpeg.exe")],
@@ -33,12 +56,19 @@ const { app, inbox } = buildApp({
 if (existsSync(join(root, "dist"))) serveScreens(app, join(root, "dist"));
 
 const ai = new LocalAi(defaultModel.url, [process.env.OLLAMA_EXE ?? join(root, "tools", "ollama", "ollama.exe")]);
+// Browsers open spare connections in advance, and closing would wait for them.
+const spare = new Set<Socket>();
+app.server.on("connection", (s) => { spare.add(s); s.once("close", () => spare.delete(s)); }).on("request", (req) => spare.delete(req.socket));
 let stopping = false;
 const stop = async () => {
   if (stopping) return;
   stopping = true;
+  // The worker stops first, or it would take the AI going away as a failed job.
+  await worker.close();
   ai.stop();
-  await app.close();
+  const closed = app.close();
+  for (const s of spare) s.destroy();
+  await closed;
   process.exit(0);
 };
 for (const s of ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"] as const) process.once(s, () => void stop());
@@ -48,6 +78,7 @@ const ready = await ai.start();
 try {
   await app.listen({ host: "127.0.0.1", port });
 } catch (e) {
+  await worker.close();
   ai.stop();
   throw e;
 }

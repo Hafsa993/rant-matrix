@@ -7,7 +7,7 @@ import { answers, isSplit, MAX_OUTCOMES, outcomesOf, scoreIn } from "../shared/o
 import { rank, tippingPoints } from "../shared/scoring.ts";
 import type { Decision, ScoreValue } from "../shared/types.ts";
 import { CRISIS, UNSAFE, type ExtractOptions } from "./extract.ts";
-import { askJson, load, type Message } from "./ollama.ts";
+import { askJson, lengthOf, load, type Message } from "./ollama.ts";
 
 const MAX_HISTORY = 12;
 const MAX_CHANGES = 12;
@@ -128,9 +128,11 @@ export function wrongReasons(d: Decision, l: z.infer<typeof Reply>["leaning"]): 
 
 /** Turns the model's suggestions into real edits, dropping any that don't fit or change nothing. */
 export function toEdits(d: Decision, changes: Line[], newId = () => crypto.randomUUID() as string): Edit[] {
+  /** By name, or by a code such as O1 on its own. A name may start with a number: "2-bed flat" is not the second option. */
   const at = <T extends { name: string }>(list: T[], code: string, letter: string): T | undefined => {
-    const n = new RegExp(`^\\s*${letter}?(\\d+)\\b`, "i").exec(code)?.[1];
-    return (n ? list[Number(n) - 1] : undefined) ?? list.find((x) => x.name.toLowerCase() === code.trim().toLowerCase());
+    const named = (name: string) => list.find((x) => x.name.toLowerCase() === name.toLowerCase());
+    const n = new RegExp(`^\\s*${letter}(\\d+)\\s*$`, "i").exec(code)?.[1];
+    return named(code.trim()) ?? (n ? list[Number(n) - 1] : named(clean(code)));
   };
   /** The model sometimes puts a code in front of a name. */
   const clean = (name: string) => name.trim().replace(/^[OF]\d+\b[\s:.-]*/i, "").replace(/\s+/g, " ").slice(0, 60);
@@ -173,12 +175,16 @@ export function toEdits(d: Decision, changes: Line[], newId = () => crypto.rando
     }
   };
   const seen = new Set<string>();
+  /** Cells scored for each way the option could go. One score for the whole option would wipe those. */
+  const perWay = new Set<string>();
   const edits: Edit[] = [];
   // Each one is read with those before it in place, so a new factor can be scored too. Additions go first, and outcomes after the options they belong to.
   const turn = (kind: string) => (kind === "add_outcome" ? 1 : kind.startsWith("add") ? 0 : 2);
   let now = d;
   for (const c of [...changes].sort((a, b) => turn(a.kind) - turn(b.kind)))
     for (const e of read(now, c)) {
+      if (e.type === "outcome-score") perWay.add(`${e.optionId}|${e.factorId}`);
+      if (e.type === "score" && perWay.has(`${e.optionId}|${e.factorId}`)) continue;
       const what = describeChange(now, e);
       const key = "factorId" in e ? `${e.type}|${"optionId" in e ? e.optionId : ""}|${"outcomeId" in e ? e.outcomeId : ""}|${e.factorId}` : what?.text ?? "";
       if (!what || what.done || seen.has(key) || edits.length === MAX_CHANGES) continue;
@@ -227,10 +233,6 @@ function reasonsToAdd(edits: Edit[], news: Suggested["news"]): string[] {
   });
 }
 
-/** The model sometimes uses its codes in the text; people should see names. */
-const withNames = (d: Decision, text: string) =>
-  text.replace(/\b([OF])(\d+)\b/g, (all, kind: string, n: string) => (kind === "O" ? d.options : d.factors)[Number(n) - 1]?.name ?? all);
-
 /** The part of "reply" that has arrived so far, from JSON that is still being written. */
 export function partialReply(json: string): string {
   const raw = /"reply"\s*:\s*"((?:[^"\\]|\\.)*)/s.exec(json)?.[1];
@@ -260,21 +262,14 @@ function worry(d: Decision, history: ChatMessage[]): string {
 
 const MAX_NOTES = 1_200;
 /** The latest part of the model's notes, from the start of a sentence. Nothing at all if they touch on self-harm. */
-function notes(d: Decision, thinking: string): string {
+function notes(thinking: string): string {
   if (UNSAFE.test(thinking)) return "";
-  const text = withNames(d, thinking.trim());
+  const text = thinking.trim();
   return text.length <= MAX_NOTES ? text : text.slice(-MAX_NOTES).replace(/^.*?[.!?\n]\s+/s, "");
 }
 
-/** Answers the last message. `onStep` hears what is going on, including the reply as it is being written. */
-export async function advise(d: Decision, history: ChatMessage[], o: Pick<ExtractOptions, "config" | "signal"> & { onStep?: (phase: ChatPhase, text: string) => void }): Promise<Advice> {
-  const crisis: Advice = { text: "", crisis: true, changes: [] };
-  const step = o.onStep ?? (() => {});
-  // Only a word search, to keep the chat quick: hints aren't noticed here, as they are when a rant is read.
-  if (CRISIS.test(worry(d, history))) return crisis;
-  step("loading", "");
-  await load(o.config, o.signal);
-  step("reading", "");
+/** Everything the model is sent. */
+export function prompt(d: Decision, history: ChatMessage[]): Message[] {
   const messages: Message[] = [
     { role: "system", content: `${RULES}\n\n${briefing(d)}` },
     ...history.filter((m) => !m.crisis).slice(-MAX_HISTORY).map((m): Message => ({ role: m.role, content: m.text })),
@@ -286,6 +281,19 @@ export async function advise(d: Decision, history: ChatMessage[], o: Pick<Extrac
   // The end of a long prompt is what a small model remembers best.
   const { headline, detail } = verdict(rank(d));
   messages.at(-1)!.content += `\n\n(Note from the app, not from them. The calculated result is: ${headline}. ${detail} The matrix already has: ${d.factors.map((f) => f.name).join(", ") || "nothing"}. If this message brings up a consideration that none of these covers, list it in news as new. If it says how good or bad an option is on one of these, list it as existing and put that score in changes. If it says an option could go one way or another and nobody knows which, put that in ways, not in news. How likely something is, is never a factor: if they ask, say you can't know and ask what they think. A new factor needs a score in changes for each option they told you about.${gambles.length ? ` ${gambles.join(". ")}. If they ask what to do, say so in the reply, and ask whether they could live with that.` : ""})`;
+  return messages;
+}
+
+/** Answers the last message. `onStep` hears what is going on, including the reply as it is being written. */
+export async function advise(d: Decision, history: ChatMessage[], o: Pick<ExtractOptions, "config" | "signal"> & { onStep?: (phase: ChatPhase, text: string) => void }): Promise<Advice> {
+  const crisis: Advice = { text: "", crisis: true, changes: [] };
+  const step = o.onStep ?? (() => {});
+  // Only a word search, to keep the chat quick: hints aren't noticed here, as they are when a rant is read.
+  if (CRISIS.test(worry(d, history))) return crisis;
+  const messages = prompt(d, history);
+  step("loading", "");
+  await load(o.config, o.signal, lengthOf(messages));
+  step("reading", "");
   const lucky = LUCK.test(history.findLast((m) => m.role === "user")?.text ?? "");
   const fix = <T extends Suggested>(r: T): T => ({
     ...r,
@@ -306,12 +314,16 @@ export async function advise(d: Decision, history: ChatMessage[], o: Pick<Extrac
     if (wrong.length) ctx.addIssue({ code: "custom", message: `${wrong.join(" ")} Think again about which option fits, and rewrite the reply to match. Keep news and changes.` });
   });
   const got = fix(await askJson(o.config, messages, Checked, o.signal, {
-    onThinking: (t) => step(again ? "rewriting" : "thinking", notes(d, t)),
-    onText: (json) => { if (soundSoFar(d, json, fix) && partialReply(json)) step("writing", withNames(d, partialReply(json))); },
+    onThinking: (t) => step(again ? "rewriting" : "thinking", notes(t)),
+    onText: (json) => {
+      const text = partialReply(json);
+      // Unsafe words also take away what was already on screen.
+      if (soundSoFar(d, json, fix) && text) step("writing", UNSAFE.test(text) ? "" : text);
+    },
     onRetry: () => { again = true; step("rewriting", ""); },
   }, 3)); // this model sometimes says nothing at all, so it gets a third try
   const changes = suggested(d, got);
-  const text = withNames(d, [got.reply.trim(), ...reasonsToAdd(changes, got.news)].join("\n\n"));
+  const text = [got.reply.trim(), ...reasonsToAdd(changes, got.news)].join("\n\n");
   if (UNSAFE.test([text, ...changes.map((c) => ("name" in c ? c.name : c.type === "split-option" ? c.outcomes.map((x) => x.name).join("\n") : ""))].join("\n"))) return crisis;
   return { text, crisis: false, changes };
 }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { MAX_NAME_CHARS } from "../../shared/edits.ts";
 
 /** Text you can edit in place. Saves on Enter or when you leave; Escape or empty text restores it. */
 export function EditableText(p: { value: string; label: string; onSave: (v: string) => void; className?: string; style?: React.CSSProperties }) {
@@ -11,7 +12,7 @@ export function EditableText(p: { value: string; label: string; onSave: (v: stri
   };
   return (
     <textarea
-      rows={1} spellCheck={false} style={p.style}
+      rows={1} maxLength={MAX_NAME_CHARS} spellCheck={false} style={p.style}
       className={`bare ${p.className ?? ""}`}
       aria-label={p.label}
       value={text}

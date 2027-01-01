@@ -9,11 +9,11 @@ export const sets = {
     tests: { [B]: "tests/advise.test.ts", [A]: "tests/advise.test.ts", [O]: "tests/ollama.test.ts" },
     mutations: [
       [B, "if (CRISIS.test(worry(d, history))) return crisis;", ""],
-      [B, "await load(o.config, o.signal);", ""],
+      [B, "await load(o.config, o.signal, lengthOf(messages));", ""],
       [A, "if (!worker.busy) void", "void"],
       [O, "Math.max(sizes.get(key) ?? 0, ", "("],
       [O, "keep_alive: KEEP", "keep_alive: \"5m\""],
-      [A, "void load(model).catch(() => {});", "void load(model);"],
+      [A, "void load(model, undefined, chars).catch(() => {});", "void load(model, undefined, chars);"],
     ],
   },
   step8: {
@@ -147,7 +147,7 @@ export const sets = {
       [B, "!name || taken", "!name"],
       [H, "f.weight, f.dealbreaker]", "f.weight]"],
       [T, "AND type != 'chat')", ")"],
-      [T, "AND (type = 'chat') = ?\", rantId, Number(type === \"chat\"))", "\", rantId)"],
+      [T, "AND type = ?\", rantId, type)", "\", rantId)"],
       [T, "      this.run(\"DELETE FROM jobs WHERE rant_id = ? AND type = 'chat'\", rantId);\n", ""],
       [A, "for (const job of store.openJobs(req.params.id)) worker.cancel(job);", ""],
       [A, "return reply.code(409).send({ error: \"Wait for", "void ({ error: \"Wait for"],

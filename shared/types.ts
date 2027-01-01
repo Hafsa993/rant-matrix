@@ -52,6 +52,8 @@ export interface Score {
 export interface Decision {
   id: string;
   title: string;
+  /** Missing on older decisions, where nobody knows; their title is kept. */
+  titleOrigin?: Origin;
   /** The rant split into sentences; evidence numbers are indexes into this. */
   sentences: string[];
   options: Option[];

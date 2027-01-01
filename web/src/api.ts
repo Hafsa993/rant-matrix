@@ -22,10 +22,11 @@ export const api = {
   rants: () => call<RantView[]>("GET", "/rants"),
   rant: (id: string) => call<RantView>("GET", `/rants/${id}`),
   status: () => call<Status>("GET", "/status"),
-  /** Gets the AI ready in the background. Fine if it fails. */
-  wake: () => void call("POST", "/wake").catch(() => {}),
+  /** Gets the AI ready in the background, with room to talk about this decision. Fine if it fails. */
+  wake: (decision: string) => void call("POST", "/wake", { decision }).catch(() => {}),
   addRant: (text: string, source: Source) => call<RantView>("POST", "/rants", { text, source }),
-  setText: (id: string, text: string) => call<RantView>("PUT", `/rants/${id}`, { text }),
+  /** Refused if the saved text is no longer what it `was`. */
+  setText: (id: string, text: string, was: string) => call<RantView>("PUT", `/rants/${id}`, { text, was }),
   deleteRant: (id: string) => call("DELETE", `/rants/${id}`),
   analyze: (id: string) => call<RantView>("POST", `/rants/${id}/analyze`),
   transcribe: (id: string) => call<RantView>("POST", `/rants/${id}/transcribe`),

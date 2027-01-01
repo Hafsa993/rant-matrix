@@ -92,6 +92,13 @@ test("venting and crisis are answered with care, not a matrix", async ({ page, r
   await page.screenshot({ path: "test-results/crisis.png", fullPage: true });
 });
 
+test("filling in by hand shows support first when the rant says it outright", async ({ page, rig }) => {
+  await write(page, rig.url, "I want to die.");
+  await page.getByRole("button", { name: "Fill it in by hand" }).click();
+  await expect(page.getByRole("alert")).toContainText("988");
+  await expect(page.getByLabel("What you wrote")).toHaveValue("I want to die.");
+});
+
 test("an unsent draft survives a reload, and is cleared once saved", async ({ page, rig }) => {
   await write(page, rig.url, "half a thought");
   await page.reload();

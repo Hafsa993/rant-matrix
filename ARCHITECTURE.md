@@ -187,9 +187,9 @@ The parts that aren't obvious:
 - **5 always means better for you.** A high rent is a *low* score on Cost. Nothing in the code needs to know which direction a factor runs.
 - **`value: null` means unknown.** A missing score entry means the same.
 - **`evidence` holds positions in `sentences`**, counting from 0. The decision keeps its own copy of the sentences, so editing the rant later doesn't break the links.
-- **`origin`, `weightOrigin` and `dealbreakerOrigin`** record whether the AI or you set something. This is how rule 4 is kept.
+- **`origin`, `weightOrigin` and `dealbreakerOrigin`** record whether the AI or you set something. This is how rule 4 is kept. Joining something of yours with something from the AI makes it yours. `titleOrigin` does the same for the title, and is missing on older decisions.
 - **`aliases`** are earlier names. If you rename "Pay" to "Money" and read the rant again, the AI's "Pay" is recognised as the same thing.
-- **`removed`** holds the names you deleted, so the AI can't bring them back.
+- **`removed`** holds the names you deleted, so the AI can't bring them back. If you add one back yourself, the AI's scores for it are used again.
 - **`gut`** is the option you hoped for before seeing the result, or `null` for "I don't know". It's missing if you were never asked.
 - **`outcomes`** on an option holds the ways it could turn out. Each has a `chance` from 0 to 100, or `null` when nobody has said, and only the `scores` that differ from the option's shared ones. An option that can only go one way has no `outcomes`. An *empty list* means you said it only goes one way, so a re-read must not split it again. Use `outcomesOf()` and `scoreIn()` from `shared/outcomes.ts` instead of reading the field directly.
 - **`reviewed`** decides whether the review screen or the matrix is shown.
@@ -244,7 +244,8 @@ Every analysis ends in one of these ways:
 
 If the rant already has a decision, `mergeRerun(old, fresh)` in `shared/merge.ts` combines the two:
 
-- Anything you added, renamed, weighted, scored, split into outcomes or marked as a must-have is kept.
+- Anything you added, renamed, weighted, scored, split into outcomes or marked as a must-have is kept, and so is a title you wrote.
+- If the AI finds several items that you joined into one, they are joined again: the highest weight, a must-have if any of them is, and all their sentences.
 - Anything you removed stays removed.
 - Everything else comes from the new result.
 - Old sentence numbers are looked up again by their text, because the rant may have changed.
@@ -343,8 +344,8 @@ An option without outcomes goes through the same sums as before they existed. Ke
 
 **Loading the model takes about a minute**, so the app avoids doing it twice:
 
-- `roomFor()` decides how much text the model gets room for (`num_ctx`). Ollama loads the whole model again whenever that number changes, so every question uses the same size. It grows for very long rants and never shrinks while the app runs. Don't give one question a size of its own.
-- `load()` gets the model into memory without asking it anything. Opening a decision or clicking the message box calls `POST /api/wake`, which does this in the background, unless other work is running.
+- `roomFor()` decides how much text the model gets room for (`num_ctx`). Ollama loads the whole model again whenever that number changes, so every question uses the same size. It grows for very long rants and never shrinks while the app runs. Loading asks for the size the coming question needs, or it would all be loaded again a moment later. Don't give one question a size of its own.
+- `load()` gets the model into memory without asking it anything. Opening a decision or clicking the message box calls `POST /api/wake` with the decision, which does this in the background with room for that conversation and one more message, unless other work is running.
 - The model stays in memory for 30 minutes after its last use (`KEEP`). It takes about 13 GB, which is freed when you close the app.
 
 Temperature is 0 and the seed is fixed, which makes results steadier but not identical every time.
@@ -369,7 +370,7 @@ The model answers in words because it is more reliable with "bad" than with "2".
 
 - Sentence numbers that don't exist are dropped.
 - **A rating with no supporting sentence becomes unknown.** This is what enforces rule 2.
-- Duplicate names are joined, and made-up factor ids are ignored.
+- Duplicate names are joined (a must-have if either one is), and made-up factor ids are ignored.
 - If there is only one option, "Leave things as they are" is added.
 - Must-haves get the top weight.
 
@@ -383,7 +384,7 @@ Recommendations and chat are the same thing: "What would you recommend?" is just
 2. `briefing()` writes out the rant, the matrix and everything the code has already worked out: the ranking, how solid it is, and what's worth finding out. The model is told not to redo the sums, because small models are bad at them.
 3. The model first commits to a `leaning`: an option, with the factors for and against it. `wrongReasons()` checks those against the matrix, so it can't recommend an option for something it's bad at. If a reason doesn't hold, the answer goes back once to be corrected, and is never shown. Without this, the model confidently praised a job's "learning opportunities" when the rant said there were none.
 4. Before that, it has to say whether an option could go different ways (`ways`), and list anything new you said (`news`) and decide whether each belongs in the matrix, and why. That comes first in the JSON on purpose: when suggesting was optional, its notes said "maybe add a factor… they didn't ask", and it suggested nothing. The reasons are checked against the matrix *with* the suggestions in it, so it can use what you just told it.
-5. `toEdits()` turns the suggestions into ordinary edits, and drops any that name something that doesn't exist or change nothing. Outcomes for one option are joined into a single split, and one alone is dropped. A split is ignored unless your message has a word like "if", "or" or "might" (`LUCK`), because the model sometimes made one up. Outcomes without scores are kept, for you to fill in.
+5. `toEdits()` turns the suggestions into ordinary edits, and drops any that name something that doesn't exist or change nothing. Outcomes for one option are joined into a single split, and one alone is dropped. A split is ignored unless your message has a word like "if", "or" or "might" (`LUCK`), because the model sometimes made one up. Outcomes without scores are kept, for you to fill in. If a factor is scored per outcome, a single score for the whole option is dropped, because applying it would wipe those.
 6. `suggestions()` puts a new factor together with its weight and scores, and the screen shows each suggestion with an **Apply** button. Applying sends a normal edit, so it counts as yours.
 
 While it works, the screen shows which phase it is in (`ChatPhase`), how long it has been, and the model's own notes, then the reply as it is written. `advise()` reports this through `onStep`, `app.ts` keeps the latest in the job's `label`, and the chat route returns it as `progress`. It is cleared when the job ends. `partialReply()` reads the reply out of the unfinished JSON. Each answer also stores a `fingerprint` of the matrix, so the screen can say when the matrix has changed since.
@@ -412,9 +413,9 @@ Someone might write that they want to hurt themselves. The app must never turn t
 2. **The safety question**: asked alone and first, so nothing about building a matrix can sway the answer. It covers hints, and danger from someone else. If the model gives no usable answer, the job fails and no matrix is built.
 3. **`UNSAFE`**: a word pattern over the model's title, options and factors. If something slipped through, the matrix is thrown away.
 
-Any one of them leads to the `crisis` outcome, and `RantScreen.tsx` shows support lines first.
+Any one of them leads to the `crisis` outcome, and `RantScreen.tsx` shows support lines first. `CRISIS` is also checked when a rant is too long to read, and when **Fill it in by hand** is clicked before the rant has been read. Clicking that again after the support lines opens the empty matrix.
 
-**The chat has only the two word patterns**, on your messages and on the reply. The safety question was taken out of it on purpose, because it added 5 to 7 seconds to every answer. So hints, and danger from someone else, are noticed when a rant is read but not in the chat. If a pattern triggers, `DecisionScreen.tsx` shows the support page in place of the matrix. There is a quiet way back, because of false alarms.
+**The chat has only the two word patterns**, on your messages and on the reply, also while it is being written. The safety question was taken out of it on purpose, because it added 5 to 7 seconds to every answer. So hints, and danger from someone else, are noticed when a rant is read but not in the chat. If a pattern triggers, `DecisionScreen.tsx` shows the support page in place of the matrix. There is a quiet way back, because of false alarms.
 
 When a rant is read, the checks overlap on purpose. Don't remove one because another seems to cover it. False alarms are the lesser problem: the prompt tells the model to answer "at risk" when unsure, and one known false alarm ("I could murder my flatmate") was left alone deliberately. If you edit the phone numbers or wording in `Crisis`, check them against the organisations' own websites.
 
@@ -454,9 +455,11 @@ stateDiagram-v2
   running --> queued: app was closed
 ```
 
-- A rant has at most one open job for reading or transcribing, and one for chat. Queueing again returns the existing one. Chat jobs are kept out of `RantView.job`, so a conversation never makes a rant look unfinished.
+- A rant has at most one open job of each type. Queueing again returns the existing one. A recording added while the rant is being read is transcribed afterwards, but a rant can't be read while its recording is still being transcribed (409). Chat jobs are kept out of `RantView.job`, so a conversation never makes a rant look unfinished. With two open jobs, `RantView.job` is the one that runs first.
 - Cancelling marks the job first, then stops the work through an `AbortSignal`. Pass that `signal` on in any slow code you add, or Cancel won't work there.
-- Closing the app leaves the job marked `running`. The next start puts it back in the queue.
+- Closing the app leaves the job marked `running`. The next start puts it back in the queue. That is why `main.ts` stops the worker before the AI.
+- Nothing runs until the app is ready, which is after the AI has started. Memos that arrive earlier are saved and wait.
+- If the database can't be written to, the worker logs it and carries on. A job may then look `running` until you cancel it or restart.
 - `finish()` only changes open jobs, so a job cancelled at the last moment can't turn into "failed".
 
 ## 11. Storage
@@ -478,6 +481,8 @@ Worth knowing:
 - Deleting a rant also deletes its decision, jobs and conversation.
 - `secure_delete` and the checkpoint in `deleteRant` make sure deleted text is really gone from the database files.
 - `backup()` uses `VACUUM INTO`, which is safe while the app is running. Copying `rants.db` by hand is not, because recent changes may still be in `rants.db-wal`.
+- Only one copy of the app can use a data folder. `main.ts` holds a named pipe for it, and a second launch waits for the first to answer, then opens it.
+- `clearLeftovers()` removes temporary recordings and backup copies that a crash left in the data folder, at the next start.
 - `PRAGMA user_version` holds the database version. Section 16 explains how to change the tables.
 - **The database isn't encrypted.**
 
@@ -487,19 +492,19 @@ Routes are in `server/app.ts`, incoming shapes in `shared/api.ts`, and the brows
 
 | Method and path | Does |
 |---|---|
-| `GET /api/rants` | Lists rants with their latest job |
+| `GET /api/rants` | Lists rants with their open job, or else the latest |
 | `POST /api/rants` | Creates one from text |
-| `GET`, `PUT`, `DELETE /api/rants/:id` | Reads, changes the text of, or deletes one |
+| `GET`, `PUT`, `DELETE /api/rants/:id` | Reads, changes the text of, or deletes one. A change may say what the text `was`, and is refused (409) if that is out of date |
 | `POST /api/rants/:id/analyze` | Queues the AI |
 | `POST /api/rants/:id/transcribe` | Queues its waiting recording again |
-| `POST /api/rants/:id/blank` | Makes an empty matrix to fill in by hand |
+| `POST /api/rants/:id/blank` | Makes an empty matrix to fill in by hand. The first time, an explicit statement about self-harm gives the `crisis` outcome instead |
 | `POST /api/audio?name=&rant=&spoken=` | Uploads a recording as raw bytes, up to 500 MB |
 | `POST /api/jobs/:id/cancel` | Cancels a job |
 | `GET /api/decisions/:id` | Reads a decision and its rant's id |
 | `POST /api/decisions/:id/edits` | Applies a list of edits in order, all or nothing |
 | `GET`, `POST`, `DELETE /api/decisions/:id/chat` | Reads the conversation, sends a message, or erases it. Posting without text tries the last message again |
 | `GET /api/status` | Whether the AI and voice tools are ready, plus inbox problems |
-| `POST /api/wake` | Loads the AI in the background, unless other work is running |
+| `POST /api/wake` | Loads the AI in the background, unless other work is running. Give the `decision` so it gets enough room |
 | `GET /api/backup` | Downloads a copy of the database |
 | `POST /api/example` | Creates the example |
 
@@ -515,9 +520,11 @@ There is no router or state library. `App.tsx` reads the address after `#`:
 | `#/new` and `#/rant/:id` | `RantScreen.tsx`: write, talk, watch progress, or see support information |
 | `#/decision/:id` | `DecisionScreen.tsx`: loads the decision, then shows `Review.tsx`, `GutCheck.tsx` or `Matrix.tsx` |
 
-**Waiting for work:** `usePoll` in `Home.tsx` reloads every second while a job is active, and otherwise every 5 seconds. `RantScreen` takes care not to replace what you are typing when a reload arrives.
+**Waiting for work:** `usePoll` in `Home.tsx` reloads every second while a job is active, and otherwise every 5 seconds. `RantScreen` takes care not to replace what you are typing when a reload arrives. If the saved text changed meanwhile, for example in another tab, the new words are put after your typing. If it was rewritten rather than added to, that whole version goes there, and the message says so. If work started in another tab ends while you have unsaved typing, the page stays on the rant instead of opening the matrix, and says why.
 
-**Saving edits:** `DecisionEditor` in `web/src/api.ts` shows an edit immediately and sends it 250 ms later. Dragging a slider sends only the last position. Only one save runs at a time, and failed saves keep their place at the front of the queue. Leaving the page sends whatever is left.
+**Recordings that aren't saved yet:** while you record or a recording is being sent, the rant page won't start other work or accept a dropped file, and it stays put if another tab starts some. If sending failed, the recording is kept, and going on without it asks first. So do links in the app and closing the page. The browser's Back button doesn't ask.
+
+**Saving edits:** `DecisionEditor` in `web/src/api.ts` shows an edit immediately and sends it 250 ms later. Dragging a slider sends only the last position. Only one save runs at a time, and failed saves keep their place at the front of the queue. A save the server refuses would block that queue, so the boxes for names stop at the server's limit (`MAX_NAME_CHARS`). Leaving the page sends whatever is left.
 
 **Below the matrix** come `Outcomes.tsx` (how likely each outcome is, only when an option is split), `Insights.tsx` (what to find out, how solid it is), `Tradeoffs.tsx` (either/or questions) and `Chat.tsx`.
 
@@ -546,7 +553,7 @@ $env:SHOTS = "test-results/shots"; npx playwright test shots
 - `static.ts` serves only files it found at startup, so an address can't be used to read other files.
 - Everything the browser sends is checked, with Zod where it is structured data.
 - The rant is marked as material and not instructions in the prompt, so "ignore your rules" in a rant shouldn't work. The model also has no tools: all it can do is return text, which is then checked.
-- FFmpeg may only open local files, in case a crafted recording points to a web address.
+- FFmpeg may only open local files of the usual recording formats, in case a crafted recording points to a web address or another computer. A new type in `AUDIO_TYPES` may need its format added to `FORMATS`.
 
 Never commit `data/`, `inbox/` or real rants. They're ignored by Git, but take care with screenshots and test examples too.
 
@@ -568,6 +575,7 @@ There are three layers, and each answers a different question.
 
 - `fakeOllama.ts` is a small server that replies with scripted answers.
 - `fakeVoice.ts` replaces FFmpeg and Whisper. A "recording" is a text file whose words are what gets heard, and words like `DAMAGED` or `SILENT` cause that problem.
+- `main.test.ts` runs the real `server/main.ts` in a throwaway folder, with a small script in place of Ollama.
 - `script.ts` has ready-made answers for a cat-or-dog rant.
 - `helpers.ts` has `make(weights, scores)` for building a decision in one line.
 
@@ -599,7 +607,7 @@ Run one heavy thing at a time. Doing the checks, planted bugs and a trial togeth
 2. **Decisions already saved won't have it.** They are read back without being checked, so make the field optional, or fill in a default in `Store.decision()` *and* `Store.saveResult()`, which both read stored decisions.
 
 **A change to the database tables**
-Add a block after the existing ones in the `Store` constructor: `if (version < 3)`, make the change, then `PRAGMA user_version = 3`. Never edit the earlier blocks, because existing databases have already run them. Test with a copy of an older database.
+Add a block after the existing ones in the `Store` constructor, inside the same transaction: `if (version < 3)`, make the change, then `PRAGMA user_version = 3`. Never edit the earlier blocks, because existing databases have already run them. Test with a copy of an older database.
 
 **A change to scoring**
 Edit `shared/scoring.ts` and its tests. Work one example out by hand and use it as a test. Then run `mutate.mjs step1`.
@@ -626,7 +634,7 @@ Set `RANT_MODEL`. If the model "thinks" before answering, `thinking()` in `ollam
 - It sometimes drops an option that breaks a limit you stated, when it should show it as ruled out.
 - Each option's outcomes are separate. If one event, such as a recession, would affect several options, the app can't link them. Nor can one uncertain thing lead to another.
 - The chat remembers the last 12 messages, and each decision has one conversation.
-- Rants over 40,000 characters are refused.
+- Rants over 40,000 characters are refused, except that an explicit statement about self-harm still gets the support page.
 - The app is built for Windows. The launcher, `ffmpeg.exe` and the paths to the tools assume it.
 - It is for one person on one computer: no accounts, no syncing.
 
@@ -638,6 +646,7 @@ Set `RANT_MODEL`. If the model "thinks" before answering, `thinking()` in `ollam
 | "The AI model hasn't been downloaded" | Pull the model as the README describes |
 | Voice buttons are missing | One of FFmpeg, `whisper-cli.exe` or the speech model isn't where `server/main.ts` expects it |
 | It just opens the app that's already running | An older copy is still open. Close its window first |
+| It keeps waiting for a copy that is "already starting" | That copy is stuck, or runs on another port. Close its window |
 | Your change to a screen doesn't show | You're on port 4317. Restart, or use the 5173 address |
 | A change to the server does nothing | Restart `npm start` |
 | "Not allowed" (403) | You opened the app under a different name or port. Use the addresses in section 2 |

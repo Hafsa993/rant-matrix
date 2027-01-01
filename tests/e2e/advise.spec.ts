@@ -129,7 +129,7 @@ test("its thinking is shown as it happens, marked as notes, and survives a reloa
 
 test("the AI gets ready when a decision is opened, and when you go to write", async ({ page, rig }) => {
   let woken = 0;
-  page.on("request", (r) => { if (r.url().endsWith("/api/wake")) woken++; });
+  page.on("request", (r) => { if (r.url().endsWith("/api/wake") && (r.postDataJSON() as { decision?: string }).decision === rig.store.rants()[0]!.decisionId) woken++; });
   await page.goto(rig.url);
   expect(woken).toBe(0);
   await example(page, rig.url);
