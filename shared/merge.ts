@@ -1,4 +1,4 @@
-import { withoutGut } from "./edits.ts";
+import { behindWeight, withoutGut } from "./edits.ts";
 import type { Decision, Factor, Option, Outcome, Score } from "./types.ts";
 
 const key = (s: string) => s.trim().toLowerCase();
@@ -48,11 +48,12 @@ export function mergeRerun(old: Decision, fresh: Decision): Decision {
   );
   const factors = combine<Factor>(
     old.factors, fresh.factors,
-    (o, ns, n = ns[0]) => ({
+    // The heaviest one gives the weight, so it gives the reason and notes too.
+    (o, ns, n = ns.toSorted((a, b) => b.weight - a.weight)[0]) => ({
       ...o,
       evidence: evidenceOf(o, ns),
-      reason: n?.reason ?? o.reason,
-      weight: o.weightOrigin === "user" || !n ? o.weight : Math.max(...ns.map((x) => x.weight)),
+      ...behindWeight(n ?? o),
+      weight: o.weightOrigin === "user" || !n ? o.weight : n.weight,
       dealbreaker: o.dealbreakerOrigin === "user" || !n ? o.dealbreaker : ns.some((x) => x.dealbreaker),
     }),
     (o) => o.origin === "user" || o.weightOrigin === "user" || o.dealbreakerOrigin === "user" || old.scores.some((s) => yourScore(s) && s.factorId === o.id)

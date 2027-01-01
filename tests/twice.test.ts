@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EditSchema } from "../shared/api.ts";
 import { applyEdit, type Edit } from "../shared/edits.ts";
-import { verdict } from "../shared/explain.ts";
+import { aiSide, verdict } from "../shared/explain.ts";
 import { countedTwice } from "../shared/insight.ts";
 import { mergeRerun } from "../shared/merge.ts";
 import { rank } from "../shared/scoring.ts";
@@ -61,5 +61,26 @@ describe("the same thing counted twice", () => {
     const fresh = JSON.parse(JSON.stringify(cheap()).replace(/"([of])(\d)"/g, '"n$1$2"')) as Decision;
     expect(countedTwice(mergeRerun(cheap(), fresh))).toHaveLength(1);
     expect(countedTwice(mergeRerun(d, fresh))).toEqual([]);
+  });
+});
+
+describe("the AI’s reason for a weight", () => {
+  const reasons = (d: Decision) => ({ ...d, factors: d.factors.map((f) => ({ ...f, reason: `Reason ${f.name}` })) });
+  it("is given until you set the weight yourself", () => {
+    const d = reasons(make([4, 7], [[1, 2]]));
+    expect(aiSide(d, "f0")).toEqual({ reason: "Reason F0" });
+    expect(aiSide(applyEdit(d, { type: "weight", factorId: "f0", weight: 4 }), "f0")).toBeNull();
+    expect(aiSide(make([4], [[1]]), "f0")).toBeNull();
+    expect(aiSide(d, "no")).toBeNull();
+    const yours = { ...d, scores: d.scores.map((s) => ({ ...s, origin: "user" as const, notes: "Old." })) };
+    expect(aiSide(yours, "f0", "o0")).toBeNull();
+  });
+  it("stays with the weight that is kept when factors become one", () => {
+    const d = reasons(make([4, 7], [[1, 2]]));
+    for (const [from, into] of [["f0", "f1"], ["f1", "f0"]] as const)
+      expect(aiSide(applyEdit(d, { type: "merge-factors", from, into }), into)).toEqual({ reason: "Reason F1" });
+    const joined = applyEdit(d, { type: "merge-factors", from: "f1", into: "f0" });
+    const fresh = JSON.parse(JSON.stringify(reasons(make([2, 9], [[1, 2]]))).replace(/"([of])(\d)"/g, '"n$1$2"')) as Decision;
+    expect(aiSide(mergeRerun(joined, fresh), "f0")).toEqual({ reason: "Reason F1" });
   });
 });

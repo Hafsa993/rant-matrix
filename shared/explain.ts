@@ -1,4 +1,5 @@
 import type { Ranking, TippingPoint } from "./scoring.ts";
+import type { Decision } from "./types.ts";
 
 export const SCORE_WORDS = ["very bad", "bad", "okay", "good", "very good"] as const;
 export const scoreWord = (v: number | null) => (v === null ? "unknown" : SCORE_WORDS[v - 1]!);
@@ -47,6 +48,17 @@ function basic(r: Ranking): { headline: string; detail: string } {
     case "clear":
       return { headline: `${a} comes out ahead`, detail: `It leads ${b} by ${r.gap!.toFixed(1)} points out of 5.` };
   }
+}
+
+export interface AiSide { reason?: string; notes?: string; unbacked?: true }
+/** What the AI said about a weight, or about a score when there is an option too. Nothing once you have set it yourself, because it no longer explains it. */
+export function aiSide(d: Decision, factorId: string, optionId?: string): AiSide | null {
+  if (optionId) {
+    const s = d.scores.find((x) => x.optionId === optionId && x.factorId === factorId);
+    return s?.origin === "ai" && (s.notes || s.unbacked) ? { ...(s.notes && { notes: s.notes }), ...(s.unbacked && { unbacked: true }) } : null;
+  }
+  const f = d.factors.find((x) => x.id === factorId);
+  return f?.weightOrigin === "ai" && (f.reason || f.notes) ? { ...(f.reason && { reason: f.reason }), ...(f.notes && { notes: f.notes }) } : null;
 }
 
 export const tippingText = (t: TippingPoint) =>

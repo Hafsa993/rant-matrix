@@ -60,6 +60,9 @@ const setShared = (scores: Score[], next: Score): Score[] => {
   return at < 0 ? [...scores, next] : scores.with(at, { ...next, evidence: scores[at]!.evidence });
 };
 
+/** The AI’s reason and notes go with the weight they explain. */
+export const behindWeight = (f: Factor): Pick<Factor, "reason" | "notes"> => ({ reason: f.reason, notes: f.notes });
+
 export const areApart = (d: Decision, a: string, b: string) => !!d.apart?.some((p) => p.includes(a) && p.includes(b));
 
 /** Forgets the gut answer if it was about an option that is going away. */
@@ -212,6 +215,8 @@ export function applyEdit(d: Decision, e: Edit): Decision {
                   aliases: [...f.aliases, ...names(from)],
                   weight: Math.max(f.weight, from.weight),
                   weightOrigin: either(f.weightOrigin, from.weightOrigin),
+                  // The reason belongs to the weight that is kept.
+                  ...behindWeight(from.weight > f.weight ? from : f),
                   dealbreaker: f.dealbreaker || from.dealbreaker,
                   dealbreakerOrigin: either(f.dealbreakerOrigin, from.dealbreakerOrigin),
                   evidence: union(f.evidence, from.evidence),
