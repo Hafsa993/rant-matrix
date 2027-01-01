@@ -1,17 +1,50 @@
 # Rant Matrix
 
 Rant about a decision, by voice or typing. Get back your options, what matters to you, and sliders to weigh it up.
-Everything runs on this computer: no accounts, no cloud, and it works offline.
+Everything runs on this computer: no accounts, no cloud, and once set up it works offline.
 
 ![A job decision shown as three towers. As the weight of Pay goes down and up, the towers change height and the lead changes. Choosing “why” shows the sentence behind the weight.](docs/demo.gif)
 
-Each option is a tower, and each thing that matters is a floor in it. Striped floors are things you don't know yet. To try it yourself, choose **See an example** on the home page.
+Each option is a tower, and each thing that matters is a floor in it. Striped floors are things you don't know yet.
+
+## Get started
+
+You need Windows and [Node.js](https://nodejs.org) 22.13 or newer.
+
+1. **Download it:** choose **Code → Download ZIP** at the top of this page and unpack it, or run `git clone https://github.com/Hafsa993/rant-matrix.git`.
+2. **Start it:** double-click **Start Rant Matrix.cmd** in that folder. The first start needs the internet and takes longer. Your browser then opens at http://127.0.0.1:4317. Close the black window to stop.
+3. **Look around:** choose **See an example** on the home page, or type a rant and choose **Fill it in by hand**. Both work without the AI.
+
+For a desktop icon, double-click **Add Desktop Icon.cmd** once. Do it again if you move the folder.
+
+### Add the AI
+
+This lets the app read your rants and talk them through. The downloads come to about 16 GB, and the AI uses about 13 GB of memory while it runs. It was built and tested on a laptop with 32 GB and no separate graphics card, where reading a rant takes a minute or two.
+
+1. Download `ollama-windows-amd64.zip` from [Ollama's releases](https://github.com/ollama/ollama/releases/latest) and unpack it into `tools\ollama`, so that `tools\ollama\ollama.exe` exists.
+2. Close Rant Matrix and start it again.
+3. While it runs, open PowerShell in the folder and download the model:
+
+```powershell
+$env:OLLAMA_HOST = "127.0.0.1:11435"
+.\tools\ollama\ollama.exe pull gpt-oss:20b
+```
+
+With less memory, try the smaller `qwen3:8b` (5 GB): pull that instead, run `setx RANT_MODEL qwen3:8b`, then close Rant Matrix and start it again. [How the two compare](#which-ai-model).
+
+### Add voice
+
+This lets you talk instead of type. It needs about 300 MB. Create the `tools\whisper` and `models` folders if they aren't there.
+
+| Download | Put it here |
+|---|---|
+| `whisper-bin-x64.zip` from [whisper.cpp's releases](https://github.com/ggml-org/whisper.cpp/releases). The newest entry may not have it, so look in the next one down | `whisper-cli.exe` and all the files beside it go in `tools\whisper` |
+| [ggml-small-q5_1.bin](https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin) | `models` |
+| `ffmpeg-…-essentials_build.zip` from [FFmpeg for Windows](https://github.com/GyanD/codexffmpeg/releases/latest) | `ffmpeg.exe`, from its `bin` folder, goes in `tools` |
+
+Then start Rant Matrix again.
 
 ## Use it
-
-Double-click **Start Rant Matrix.cmd**. Your browser opens at http://127.0.0.1:4317. Close the black window to stop.
-
-For a desktop icon, double-click **Add Desktop Icon.cmd** once. Do it again if you move this folder.
 
 - **Type or talk** on the New rant page, or drop a voice memo file on the page. On the home page you can drop several at once.
 - **From your phone:** send voice memos to the `inbox` folder, for example with LocalSend with its save folder set to `inbox`. They appear on the home page. Originals are never changed.
@@ -32,19 +65,17 @@ The AI can miss things or mark a must-have you didn’t mean, so give the review
 - Working copies of recordings are deleted once transcribed. Deleting a rant erases its text from the database, but not from backups or from the `inbox` folder.
 - The database isn't encrypted. Turn on Windows device encryption if other people use this computer.
 
-## Setting up on another computer
+## Settings
 
-Needs Windows and Node.js 22.13 or newer. These are too large for Git:
+All optional, as environment variables:
 
-| What | Where it goes |
+| Name | What it changes |
 |---|---|
-| [Ollama](https://github.com/ollama/ollama/releases) `ollama-windows-amd64.zip` | unpack into `tools/ollama` |
-| `tools\ollama\ollama.exe pull gpt-oss:20b` (while the app is running, with `OLLAMA_HOST=127.0.0.1:11435`) | your user folder |
-| [whisper.cpp](https://github.com/ggml-org/whisper.cpp/releases) `whisper-bin-x64.zip` | program files into `tools/whisper` |
-| [ggml-small-q5_1.bin](https://huggingface.co/ggerganov/whisper.cpp) | `models` |
-| [FFmpeg](https://github.com/GyanD/codexffmpeg/releases) `ffmpeg.exe` | `tools` |
-
-Settings, as environment variables: `RANT_MODEL`, `OLLAMA_URL`, `WHISPER_MODEL` (path to another speech model; the larger `ggml-large-v3-turbo-q5_0.bin` is slower but may suit accents better), `RANT_INBOX`, `RANT_DATA`, `PORT`.
+| `RANT_MODEL` | the AI model |
+| `OLLAMA_URL` | use an Ollama that is already running, such as `http://127.0.0.1:11434` |
+| `WHISPER_MODEL` | path to another speech model. The larger `ggml-large-v3-turbo-q5_0.bin` is slower but may suit accents better |
+| `RANT_INBOX`, `RANT_DATA` | where voice memos arrive, and where your rants are kept |
+| `PORT` | the number at the end of the address, normally 4317 |
 
 ## Development
 
