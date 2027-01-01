@@ -31,7 +31,7 @@ mark { background: var(--mark); color: var(--on-mark); padding: .1em .15em; box-
   .field { @apply min-h-10 w-full border-b border-soft bg-transparent px-0 py-1 placeholder:text-soft focus:border-ink; }
   .bare { @apply -mx-1 block w-[calc(100%+.5rem)] resize-none overflow-hidden rounded-[2px] bg-transparent px-1 hover:bg-wash focus:bg-wash; field-sizing: content; }
   .link { @apply cursor-pointer text-sm underline decoration-soft underline-offset-4 hover:decoration-2; }
-  .quiet { @apply cursor-pointer text-sm text-soft hover:text-ink hover:underline underline-offset-4; }
+  .quiet { @apply cursor-pointer text-sm text-soft hover:text-ink hover:underline underline-offset-4 disabled:cursor-default disabled:no-underline disabled:opacity-50; }
 }
 
 /* Weights on a beam: a thin rail and a solid block. */

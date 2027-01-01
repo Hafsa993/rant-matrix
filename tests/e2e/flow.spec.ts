@@ -109,6 +109,12 @@ test("filling in by hand shows support first when the rant says it outright", as
   await page.getByRole("button", { name: "Fill it in by hand" }).click();
   await expect(page.getByRole("alert")).toContainText("988");
   await expect(page.getByLabel("What you wrote")).toHaveValue("I want to die.");
+  // False alarms happen, so there is a way on, but it doesn't stand out.
+  const byHand = page.getByRole("button", { name: "Fill it in by hand" });
+  await expect(byHand).toHaveCSS("border-top-width", "0px");
+  await page.screenshot({ path: "test-results/crisis-by-hand.png", fullPage: true });
+  await byHand.click();
+  await expect(page.getByLabel("Add an option")).toBeVisible();
 });
 
 test("an unsent draft survives a reload, and is cleared once saved", async ({ page, rig }) => {

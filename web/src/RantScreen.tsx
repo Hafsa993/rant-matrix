@@ -178,7 +178,7 @@ export function RantScreen({ id }: { id?: string }) {
       <div className="flex flex-wrap items-center gap-3">
         <button className={crisis ? "btn" : "btn-main"} disabled={waiting || !text.trim()} onClick={() => act((r) => api.analyze(r.id))}>{rant?.decisionId ? "Read it again" : "Build my matrix"}</button>
         {rant?.decisionId ? <a className="btn" href={`#/decision/${rant.decisionId}`}>Back to the matrix</a>
-          : <button className="btn" disabled={waiting || !text.trim()} onClick={() => act((r) => api.blank(r.id))}>Fill it in by hand</button>}
+          : <button className={crisis ? "quiet" : "btn"} disabled={waiting || !text.trim()} onClick={() => act((r) => api.blank(r.id))}>Fill it in by hand</button>}
         {id && <button className="quiet ml-auto" onClick={() => confirm(held ? "Delete this rant, its matrix and your recording? This can’t be undone." : "Delete this rant and its matrix? This can’t be undone.") && api.deleteRant(id).then(() => go("/"), (e: Error) => setError(e.message))}>Delete</button>}
       </div>
       {held === "recording" && <p className="text-sm text-soft">Finish your recording first.</p>}

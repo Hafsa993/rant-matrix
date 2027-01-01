@@ -413,7 +413,7 @@ Someone might write that they want to hurt themselves. The app must never turn t
 2. **The safety question**: asked alone and first, so nothing about building a matrix can sway the answer. It covers hints, and danger from someone else. If the model gives no usable answer, the job fails and no matrix is built.
 3. **`UNSAFE`**: a word pattern over the model's title, options and factors. If something slipped through, the matrix is thrown away.
 
-Any one of them leads to the `crisis` outcome, and `RantScreen.tsx` shows support lines first. `CRISIS` is also checked when a rant is too long to read, and when **Fill it in by hand** is clicked before the rant has been read. Clicking that again after the support lines opens the empty matrix.
+Any one of them leads to the `crisis` outcome, and `RantScreen.tsx` shows support lines first. `CRISIS` is also checked when a rant is too long to read, and when **Fill it in by hand** is clicked before the rant has been read. After the support lines, that button still opens an empty matrix. This is on purpose, as a way past false alarms, so there it is small and plain, like the chat's way back.
 
 **The chat has only the two word patterns**, on your messages and on the reply, also while it is being written. The safety question was taken out of it on purpose, because it added 5 to 7 seconds to every answer. So hints, and danger from someone else, are noticed when a rant is read but not in the chat. If a pattern triggers, `DecisionScreen.tsx` shows the support page in place of the matrix. There is a quiet way back, because of false alarms.
 
