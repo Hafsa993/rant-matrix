@@ -17,7 +17,7 @@ export function WaysButton({ option: o, onEdit }: { option: Option; onEdit: OnEd
     <button className="quiet" aria-label={n ? `${n} ways ${o.name} could go` : `${o.name} could go different ways`} onClick={() => {
       if (!n) onEdit({ type: "split-option", id: o.id, outcomes: ["Goes well", "Goes badly"].map((name) => ({ id: crypto.randomUUID(), name })) });
       go();
-    }}>{n ? `${n} ways it could go` : "Could go different ways?"}</button>
+    }}>{n ? <>{n} ways<span className="max-sm:hidden"> it could go</span></> : <>Could <span className="sm:hidden">vary?</span><span className="max-sm:hidden">go different ways?</span></>}</button>
   );
 }
 

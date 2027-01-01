@@ -248,7 +248,7 @@ function Spot({ row, option: o, column, made, lead, at, hot, onPick, onEdit, onS
         )}
         {(out || range) && (
           <span className="text-sm leading-snug text-soft">
-            {out ? <span className="text-bad">Ruled out: {row.failed.join(", ")}</span> : `Could be ${row.low!.toFixed(1)} to ${row.high!.toFixed(1)}${luck ? ", depending on how it goes" : " once unknowns are filled in"}`}
+            {out ? <span className="text-bad">Ruled out: {row.failed.join(", ")}</span> : <>Could be {row.low!.toFixed(1)} to {row.high!.toFixed(1)}<span className="max-sm:sr-only">{luck ? ", depending on how it goes" : " once unknowns are filled in"}</span></>}
           </span>
         )}
         <span className="mt-1 flex flex-wrap justify-center gap-x-3">
