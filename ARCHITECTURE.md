@@ -192,6 +192,8 @@ The parts that aren't obvious:
 - **`removed`** holds the names you deleted, so the AI can't bring them back. If you add one back yourself, the AI's scores for it are used again.
 - **`gut`** is the option you hoped for before seeing the result, or `null` for "I don't know". It's missing if you were never asked.
 - **`outcomes`** on an option holds the ways it could turn out. Each has a `chance` from 0 to 100, or `null` when nobody has said, and only the `scores` that differ from the option's shared ones. An option that can only go one way has no `outcomes`. An *empty list* means you said it only goes one way, so a re-read must not split it again. Use `outcomesOf()` and `scoreIn()` from `shared/outcomes.ts` instead of reading the field directly.
+- **`notes`** on a factor or score are what the AI wrote while judging it, and **`unbacked`** marks a score it gave without a sentence, which was left unknown. Section 7 explains where they come from. Like `reason`, they explain a value the AI chose, so they are only shown while that value is still the AI's: read them with `aiSide()` from `shared/explain.ts`. Older decisions have none.
+- **`apart`** holds pairs of factors you said are different things, so “Counted twice?” doesn't ask again.
 - **`reviewed`** decides whether the review screen or the matrix is shown.
 
 `shared/sample.ts` is a complete example, and it is what **See an example** opens.
@@ -324,6 +326,7 @@ An option without outcomes goes through the same sums as before they existed. Ke
 - **`openQuestions()`** tries all five answers for every unknown and keeps those that would change the winner. This is "Worth finding out".
 - **`chanceTippingPoints()`** tries every chance from 5% to 95% and finds where the winner changes: "The new job wins if “Goes well” is at least 70% likely".
 - **`howSolid()`** makes 1,000 versions of the matrix with weights nudged by up to 2, some scores by 1, chances by up to 10 points, and unknowns filled in at random, and counts who wins. Weights of 0 and known must-have scores stay as they are, because they are statements and not estimates. The random numbers repeat, so the same matrix always gives the same answer. **It measures how sensitive the result is, not the chance of being right**, so keep that wording.
+- **`countedTwice()`** finds factors that may be one thing under two names, such as Price and Affordability. They rest on the same sentences, point the same way for every option, and joining them would change the headline. One sentence can hold two separate things (“small and dark”), so the app only asks. In the saved trial results it would have asked in 3 of 17 decisions.
 - **`sameForAll()`** finds factors that can't affect who's ahead.
 - **`gutText()`** compares the result with what you hoped for. The question is asked before the result is shown, because afterwards the answer is no longer honest.
 
@@ -376,6 +379,18 @@ The model answers in words because it is more reliable with "bad" than with "2".
 
 If step 3, step 5 or an option in step 4 keeps returning unusable answers, the matrix is still built, with a warning and gaps to fill in. If Ollama stops working, or step 1 or 2 fails, the whole job fails.
 
+### The AI's notes: `server/notes.ts`
+
+`gpt-oss` writes short notes before it answers. Those from step 3 (weights) and step 4 (scores) are kept and shown under “why”, as **How the AI got here**. The prompts don't ask for them, so keeping them changes nothing about the answers.
+
+- `listen()` collects them through `askJson`'s `watch`, and starts over when an answer has to be redone, so you see the notes behind the answer that was used.
+- `splitNotes()` hands each line to a factor: the one it starts with, or else the one being discussed, or else the one or two it names. Lines about the form of the answer, copied-out sentences and overviews of three or more factors are dropped. Each note stops at a whole line within 600 characters.
+- The notes of steps 1, 2 and 5 are never collected.
+- They are shown in the AI's own words. Having it rewrite them would take longer, and it could make up reasons. Notes don't always show everything behind an answer, and the screen says so.
+- `qwen3` runs with thinking turned off, so it has no notes, and the heading doesn't appear.
+
+After a change to the prompts or the model, read some notes again: a model that writes them differently may need other rules.
+
 ### The conversation: `server/advise.ts`
 
 Recommendations and chat are the same thing: "What would you recommend?" is just the first message.
@@ -414,6 +429,8 @@ Someone might write that they want to hurt themselves. The app must never turn t
 3. **`UNSAFE`**: a word pattern over the model's title, options and factors. If something slipped through, the matrix is thrown away.
 
 Any one of them leads to the `crisis` outcome, and `RantScreen.tsx` shows support lines first. `CRISIS` is also checked when a rant is too long to read, and when **Fill it in by hand** is clicked before the rant has been read. After the support lines, that button still opens an empty matrix. This is on purpose, as a way past false alarms, so there it is small and plain, like the chat's way back.
+
+**The AI's notes** are stricter than its answers. If the notes of a question match `UNSAFE` or `CRISIS` anywhere, all notes from that question are thrown away (`notesFor()`). They are never logged, and never sent back to the AI.
 
 **The chat has only the two word patterns**, on your messages and on the reply, also while it is being written. The safety question was taken out of it on purpose, because it added 5 to 7 seconds to every answer. So hints, and danger from someone else, are noticed when a rant is read but not in the chat. If a pattern triggers, `DecisionScreen.tsx` shows the support page in place of the matrix. There is a quiet way back, because of false alarms.
 
@@ -526,6 +543,8 @@ There is no router or state library. `App.tsx` reads the address after `#`:
 
 **Saving edits:** `DecisionEditor` in `web/src/api.ts` shows an edit immediately and sends it 250 ms later. Dragging a slider sends only the last position. Only one save runs at a time, and failed saves keep their place at the front of the queue. A save the server refuses would block that queue, so the boxes for names stop at the server's limit (`MAX_NAME_CHARS`). Leaving the page sends whatever is left.
 
+**Beside the matrix** is “Your words”. Choosing “why” highlights the sentences behind something, with the AI's reason or notes below. Those stick to the bottom, so that both are in view with a long rant. “Counted twice?” appears under the ranking, one pair at a time.
+
 **Below the matrix** come `Outcomes.tsx` (how likely each outcome is, only when an option is split), `Insights.tsx` (what to find out, how solid it is), `Tradeoffs.tsx` (either/or questions) and `Chat.tsx`.
 
 **Drafts:** an unsaved new rant is kept in the browser's `localStorage`.
@@ -591,6 +610,8 @@ There are three layers, and each answers a different question.
 | `step6` | Insights, gut check, either/or questions, chat |
 | `step7` | Outcomes: the sums, edits, merging, wording and insights |
 | `step8` | Outcomes found by the AI, in rants and in chat |
+| `step9` | Faster answers in the chat |
+| `step10` | The AI's notes, and factors counted twice |
 
 Run one heavy thing at a time. Doing the checks, planted bugs and a trial together overloads a laptop, and tests then fail by running out of time. If one times out, run it again alone before investigating.
 
@@ -631,6 +652,7 @@ Set `RANT_MODEL`. If the model "thinks" before answering, `thinking()` in `ollam
 - **If you re-read a rant that already has a matrix and it comes out as a crisis or as venting, the old matrix stays.** The home page still says "Decision ready" and links to it.
 - **On the home page, a crisis rant is labelled "Not analysed yet"** if it was typed, or "Transcribed…" if it was spoken. `rantState` in `Home.tsx` has no case for it.
 - The AI makes mistakes. On the 20 test rants it got 57 of 65 scores right, and those rants helped tune the prompts, so expect a little worse on new ones.
+- About 1 in 25 lines of the AI's notes is shown under the wrong factor: 14 of 335 on eight rants that weren't used to write the rules, counted by hand by Claude.
 - It sometimes drops an option that breaks a limit you stated, when it should show it as ruled out.
 - Each option's outcomes are separate. If one event, such as a recession, would affect several options, the app can't link them. Nor can one uncertain thing lead to another.
 - The chat remembers the last 12 messages, and each decision has one conversation.

@@ -13,6 +13,8 @@ For a desktop icon, double-click **Add Desktop Icon.cmd** once. Do it again if y
 - **From your phone:** send voice memos to the `inbox` folder, for example with LocalSend with its save folder set to `inbox`. They appear on the home page. Originals are never changed.
 - **Check the transcript**, build the matrix, confirm what the AI heard, say which option you're hoping for, then move the sliders.
 - **Worth finding out** shows which gaps could change the winner. **Check your weights** asks either/or questions and suggests weights that match your answers.
+- **Choose “why”** on a weight or score to see your own words behind it, and how the AI got there. Its notes are short and don't always show everything.
+- **Counted twice?** appears when two things that matter to you may really be one, and that would change the result.
 - **If an option could go different ways**, such as a job that might not work out, split it into 2 to 4 outcomes, choose “depends” under the scores that change, and say how likely each one is. The ranking uses the average and shows the worst case beside it. If you don't know how likely, leave it: the app tells you when that could change the winner.
 - **Get the AI's recommendation**, then argue with it or tell it something new. It can suggest changes to the matrix, but nothing changes until you click Apply.
 
@@ -47,7 +49,7 @@ New to the code? Start with [ARCHITECTURE.md](ARCHITECTURE.md).
 | Command | Does |
 |---|---|
 | `npm run check` | types, unit tests, build and browser tests, all at once |
-| `node scripts/mutate.mjs step1` (to `step8`) | plants bugs and checks the tests catch them |
+| `node scripts/mutate.mjs step1` (to `step10`) | plants bugs and checks the tests catch them |
 | `npx tsx trial/run.ts gpt-oss:20b` | runs 23 answer-keyed rants through the real AI (start the app first; about 45 minutes) |
 | `npx tsx trial/ways.ts` | checks the real AI splits only the options that could go different ways (about 5 minutes after `trial/run.ts` has saved its results) |
 | `npx tsx trial/safety.ts` | checks the real AI recognises people at risk (run it after any change to the AI instructions) |
